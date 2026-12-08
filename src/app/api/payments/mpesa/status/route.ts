@@ -42,14 +42,14 @@ export async function GET(req: Request) {
     })
   }
 
-  // Still PENDING: if it has a Daraja CheckoutRequestID and is >= 4s old,
-  // actively query Daraja STK Push Query as fallback alongside callback delivery.
+  // Still PENDING: rely on Safaricom's instant callback for the first 15s while
+  // the user enters their PIN; after 15s, query Daraja STK Push Query as fallback.
   const ageMs = Date.now() - new Date(payment.createdAt).getTime()
   if (
     payment.provider === "MPESA_STK" &&
     payment.externalRef &&
     isMpesaConfigured() &&
-    ageMs >= 4000
+    ageMs >= 15_000
   ) {
     const queryRes = await queryMpesaStkStatus(payment.externalRef)
     if (queryRes.state === "COMPLETED") {
@@ -68,14 +68,27 @@ export async function GET(req: Request) {
         })
       }
     } else if (queryRes.state === "FAILED") {
-      const updated = await prisma.paymentTransaction.update({
-        where: { id: payment.id },
+      await prisma.paymentTransaction.updateMany({
+        where: { id: payment.id, status: "PENDING" },
         data: { status: "FAILED", failureReason: queryRes.resultDesc },
       })
+      const refreshed = await prisma.paymentTransaction.findUnique({
+        where: { id: payment.id },
+      })
+      if (refreshed?.status === "COMPLETED") {
+        return NextResponse.json({
+          status: "COMPLETED",
+          message:
+            payment.kind === "COIN_TOPUP"
+              ? `Payment confirmed! Added ${payment.coinsGranted} coins to your wallet.`
+              : "Payment confirmed! Monthly Premium is now active for 30 days.",
+          payment: refreshed,
+        })
+      }
       return NextResponse.json({
         status: "FAILED",
         message: queryRes.resultDesc,
-        payment: updated,
+        payment: refreshed ?? payment,
       })
     }
   }

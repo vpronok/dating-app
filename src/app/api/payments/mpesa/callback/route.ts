@@ -43,8 +43,8 @@ export async function POST(req: Request) {
       status: "COMPLETED",
     })
   } else {
-    await prisma.paymentTransaction.update({
-      where: { id: payment.id },
+    await prisma.paymentTransaction.updateMany({
+      where: { id: payment.id, status: "PENDING" },
       data: {
         status: "FAILED",
         failureReason: cb.ResultDesc ?? "M-Pesa payment cancelled or failed",

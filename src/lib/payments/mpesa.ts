@@ -233,26 +233,54 @@ export async function queryMpesaStkStatus(checkoutRequestId: string): Promise<
 
   // 500.001.1001 = "The transaction is being processed" -> still pending
   if (!res.ok) {
-    if (data.errorCode === "500.001.1001") {
-      return { state: "PENDING", resultDesc: data.errorMessage }
-    }
-    return { state: "PENDING" }
+    return { state: "PENDING", resultDesc: data.errorMessage }
   }
 
   if (data.ResultCode === undefined || data.ResultCode === null) {
     return { state: "PENDING" }
   }
 
-  const code = String(data.ResultCode)
+  const code = String(data.ResultCode).trim()
+  const desc = (data.ResultDesc ?? "").trim()
+
   if (code === "0") {
     return {
       state: "COMPLETED",
-      resultDesc: data.ResultDesc ?? "Payment confirmed by M-Pesa.",
+      resultDesc: desc || "Payment confirmed by M-Pesa.",
     }
   }
 
-  return {
-    state: "FAILED",
-    resultDesc: data.ResultDesc ?? "M-Pesa payment was cancelled or failed.",
+  // Safaricom returns 4999 ("The transaction is still under processing") while the user
+  // is still entering their PIN. Keep it PENDING until a terminal code or callback arrives.
+  if (
+    !code ||
+    code === "4999" ||
+    /still under processing|being processed/i.test(desc)
+  ) {
+    return { state: "PENDING", resultDesc: desc || undefined }
   }
+
+  // Only treat known terminal Safaricom STK failure codes as FAILED
+  const TERMINAL_FAILURE_CODES = new Set([
+    "1",    // Insufficient funds
+    "17",   // Internal / subscriber error
+    "26",   // Traffic blocking
+    "1001", // Unable to lock subscriber (another transaction in progress)
+    "1019", // Transaction expired
+    "1025", // Error sending push request
+    "1032", // Request cancelled by user
+    "1036", // Internal error
+    "1037", // DS timeout user cannot be reached
+    "2001", // Wrong initiator / PIN
+    "2029", // Transaction failed
+  ])
+
+  if (TERMINAL_FAILURE_CODES.has(code)) {
+    return {
+      state: "FAILED",
+      resultDesc: desc || "M-Pesa payment was cancelled or failed.",
+    }
+  }
+
+  return { state: "PENDING", resultDesc: desc || undefined }
 }

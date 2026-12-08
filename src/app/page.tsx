@@ -2,10 +2,12 @@ export const instant = false
 
 import Link from "next/link"
 import { redirect } from "next/navigation"
+import { connection } from "next/server"
 import { BadgeCheck, Heart, MapPin, MessageCircle } from "lucide-react"
 import { auth } from "@/auth"
 
 export default async function Home() {
+  await connection()
   const session = await auth()
   if (session?.user?.id) {
     redirect("/discover")
