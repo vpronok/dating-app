@@ -21,14 +21,29 @@ export default function ReportActions({ reportId }: { reportId: string }) {
   }
 
   return (
-    <div className="flex shrink-0 flex-col gap-1">
-      <button onClick={() => act("review")} disabled={busy} className="rounded border px-3 py-1 text-xs">
+    <div className="flex shrink-0 flex-wrap gap-2">
+      <button
+        type="button"
+        onClick={() => act("review")}
+        disabled={busy}
+        className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+      >
         Mark reviewed
       </button>
-      <button onClick={() => act("dismiss")} disabled={busy} className="rounded border px-3 py-1 text-xs">
+      <button
+        type="button"
+        onClick={() => act("dismiss")}
+        disabled={busy}
+        className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+      >
         Dismiss
       </button>
-      <button onClick={() => act("ban")} disabled={busy} className="rounded border border-red-400 px-3 py-1 text-xs text-red-600">
+      <button
+        type="button"
+        onClick={() => act("ban")}
+        disabled={busy}
+        className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+      >
         Ban user
       </button>
     </div>

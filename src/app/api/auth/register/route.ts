@@ -2,20 +2,31 @@ import { NextResponse } from "next/server"
 import bcrypt from "bcryptjs"
 import { z } from "zod"
 import { prisma } from "@/lib/prisma"
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 
 const schema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
   password: z.string().min(8),
 })
 
 export async function POST(req: Request) {
-  const body = await req.json()
+  const ip = getClientIp(req)
+  const rl = checkRateLimit(`register:ip:${ip}`, 10, 15 * 60 * 1000)
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many sign-up attempts. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    )
+  }
+
+  const body = await req.json().catch(() => null)
   const parsed = schema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 })
   }
 
-  const { email, password } = parsed.data
+  const email = parsed.data.email.toLowerCase()
+  const { password } = parsed.data
 
   const existing = await prisma.user.findUnique({ where: { email } })
   if (existing) {

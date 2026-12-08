@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
-import { auth } from "@/auth"
+import { getAuthUser } from "@/lib/mobile-auth"
 import { prisma } from "@/lib/prisma"
 
 const schema = z.object({
@@ -10,13 +10,13 @@ const schema = z.object({
 })
 
 export async function POST(req: Request) {
-  const session = await auth()
-  if (!session?.user?.id) {
+  const authUser = await getAuthUser(req)
+  if (!authUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   const profile = await prisma.profile.findUnique({
-    where: { userId: session.user.id },
+    where: { userId: authUser.id },
   })
   if (!profile) {
     return NextResponse.json({ error: "Create your profile first" }, { status: 400 })
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
   const { latitude, longitude, city } = parsed.data
 
   await prisma.profile.update({
-    where: { userId: session.user.id },
+    where: { userId: authUser.id },
     data: {
       latitude,
       longitude,

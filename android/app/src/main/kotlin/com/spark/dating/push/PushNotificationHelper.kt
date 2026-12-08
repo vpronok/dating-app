@@ -1,0 +1,106 @@
+package com.spark.dating.push
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.spark.dating.MainActivity
+import com.spark.dating.R
+
+/**
+ * Configures Android notification channels and posts local heads-up notifications for
+ * incoming real-time messages (and matches).
+ *
+ * Channel IDs match the backend FCM HTTP v1 payload (`spark_default` and `spark_messages`),
+ * so adding Firebase (`google-services.json` + `FirebaseMessagingService`) later will
+ * seamlessly deliver background/killed-app pushes through the exact same channels.
+ */
+object PushNotificationHelper {
+  const val CHANNEL_MATCHES = "spark_default"
+  const val CHANNEL_MESSAGES = "spark_messages"
+  const val EXTRA_CONVERSATION_ID = "spark_conversation_id"
+
+  fun ensureNotificationChannels(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      ?: return
+
+    val matchChannel = NotificationChannel(
+      CHANNEL_MATCHES,
+      "Matches & Activity",
+      NotificationManager.IMPORTANCE_HIGH,
+    ).apply {
+      description = "Notifications when someone matches with you on SparkLovo."
+      enableVibration(true)
+    }
+
+    val messageChannel = NotificationChannel(
+      CHANNEL_MESSAGES,
+      "Chat Messages",
+      NotificationManager.IMPORTANCE_HIGH,
+    ).apply {
+      description = "Real-time notifications for new messages."
+      enableVibration(true)
+    }
+
+    manager.createNotificationChannels(listOf(matchChannel, messageChannel))
+  }
+
+  fun showMessageNotification(
+    context: Context,
+    conversationId: String,
+    senderName: String,
+    preview: String,
+  ) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS,
+      ) == PackageManager.PERMISSION_GRANTED
+      if (!granted) return
+    }
+
+    ensureNotificationChannels(context)
+
+    val intent = Intent(context, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      putExtra(EXTRA_CONVERSATION_ID, conversationId)
+    }
+    val pendingIntent = PendingIntent.getActivity(
+      context,
+      conversationId.hashCode(),
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+      .setSmallIcon(R.drawable.ic_notification)
+      .setColor(0xFFEC4899.toInt())
+      .setContentTitle(senderName.ifBlank { "New message" })
+      .setContentText(preview.ifBlank { "Sent you a message" })
+      .setStyle(NotificationCompat.BigTextStyle().bigText(preview.ifBlank { "Sent you a message" }))
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setAutoCancel(true)
+      .setContentIntent(pendingIntent)
+      .build()
+
+    runCatching {
+      NotificationManagerCompat.from(context).notify(conversationId.hashCode(), notification)
+    }
+  }
+
+  fun cancelConversationNotification(context: Context, conversationId: String) {
+    runCatching {
+      NotificationManagerCompat.from(context).cancel(conversationId.hashCode())
+    }
+  }
+}

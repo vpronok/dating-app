@@ -1,0 +1,444 @@
+package com.spark.dating.ui.settings
+
+import android.Manifest
+import android.annotation.SuppressLint
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.google.android.gms.location.LocationServices
+import com.spark.dating.data.ApiResult
+import com.spark.dating.data.PreferenceDto
+import com.spark.dating.data.ProfileDto
+import com.spark.dating.data.SparkRepository
+import com.spark.dating.ui.theme.SparkBg
+import com.spark.dating.ui.theme.SparkGreen
+import com.spark.dating.ui.theme.SparkPink
+import com.spark.dating.ui.theme.SparkPinkSoft
+import com.spark.dating.ui.theme.SparkRed
+import com.spark.dating.ui.theme.SparkSlate500
+import com.spark.dating.ui.theme.SparkSlate900
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlin.math.roundToInt
+
+private val GENDER_FILTERS = listOf(
+  "male" to "Male",
+  "female" to "Female",
+  "non-binary" to "Non-binary",
+  "other" to "Other",
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+  repository: SparkRepository,
+  initialPreference: PreferenceDto?,
+  initialProfile: ProfileDto?,
+  onBack: () -> Unit,
+  onSignedOut: () -> Unit,
+  onUpdated: () -> Unit,
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+
+  var minAge by remember(initialPreference) { mutableIntStateOf(initialPreference?.minAge ?: 18) }
+  var maxAge by remember(initialPreference) { mutableIntStateOf(initialPreference?.maxAge ?: 99) }
+  var distanceKm by remember(initialPreference) {
+    mutableFloatStateOf((initialPreference?.maxDistanceKm ?: 50).toFloat())
+  }
+  var seeking by remember(initialPreference) {
+    mutableStateOf(initialPreference?.seekingGenders ?: emptyList())
+  }
+  var city by remember(initialProfile) { mutableStateOf(initialProfile?.city.orEmpty()) }
+  var lat by remember(initialProfile) { mutableStateOf(initialProfile?.latitude) }
+  var lng by remember(initialProfile) { mutableStateOf(initialProfile?.longitude) }
+
+  var busy by remember { mutableStateOf(false) }
+  var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+  // Account deletion dialog (Google Play Store requirement)
+  var showDeleteDialog by remember { mutableStateOf(false) }
+  var deletePassword by remember { mutableStateOf("") }
+  var deleteError by remember { mutableStateOf<String?>(null) }
+
+  @SuppressLint("MissingPermission")
+  fun fetchAndSaveLocation() {
+    busy = true
+    feedback = null
+    scope.launch {
+      try {
+        val fused = LocationServices.getFusedLocationProviderClient(context)
+        val loc = fused.lastLocation.await()
+        if (loc == null) {
+          feedback = false to "Could not get GPS fix yet. Enable location services and retry."
+        } else {
+          when (val res = repository.updateLocation(loc.latitude, loc.longitude, city.trim().ifBlank { null })) {
+            is ApiResult.Success -> {
+              lat = loc.latitude
+              lng = loc.longitude
+              feedback = true to "Location updated!"
+              onUpdated()
+            }
+            is ApiResult.Error -> feedback = false to res.message
+          }
+        }
+      } catch (e: Exception) {
+        feedback = false to (e.message ?: "Location error")
+      } finally {
+        busy = false
+      }
+    }
+  }
+
+  val locationPermissionLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestMultiplePermissions()
+  ) { perms ->
+    val granted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+      perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+    if (granted) {
+      fetchAndSaveLocation()
+    } else {
+      feedback = false to "Location permission denied."
+    }
+  }
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(SparkBg),
+  ) {
+    TopAppBar(
+      title = { Text("Settings", fontWeight = FontWeight.Bold) },
+      colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
+      navigationIcon = {
+        IconButton(onClick = onBack) {
+          Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+      },
+    )
+
+    Column(
+      modifier = Modifier
+        .weight(1f)
+        .verticalScroll(rememberScrollState())
+        .padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      if (feedback != null) {
+        val (ok, msg) = feedback!!
+        Surface(
+          color = if (ok) SparkGreen.copy(alpha = 0.1f) else SparkRed.copy(alpha = 0.1f),
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = msg,
+            color = if (ok) SparkGreen else SparkRed,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.padding(12.dp),
+          )
+        }
+      }
+
+      // Discovery Preferences
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text("Discovery Preferences", fontWeight = FontWeight.Bold, color = SparkSlate900)
+
+          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+              value = minAge.toString(),
+              onValueChange = { it.toIntOrNull()?.let { n -> minAge = n.coerceIn(18, 99) } },
+              label = { Text("Min age") },
+              singleLine = true,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+              value = maxAge.toString(),
+              onValueChange = { it.toIntOrNull()?.let { n -> maxAge = n.coerceIn(18, 99) } },
+              label = { Text("Max age") },
+              singleLine = true,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f),
+            )
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text("Max distance", style = MaterialTheme.typography.labelLarge)
+            Text(
+              "${distanceKm.roundToInt()} km",
+              color = SparkPink,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          Slider(
+            value = distanceKm,
+            onValueChange = { distanceKm = it },
+            valueRange = 5f..500f,
+            colors = SliderDefaults.colors(thumbColor = SparkPink, activeTrackColor = SparkPink),
+          )
+
+          Text("Show me", style = MaterialTheme.typography.labelLarge)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            GENDER_FILTERS.forEach { (value, label) ->
+              val selected = seeking.contains(value)
+              FilterChip(
+                selected = selected,
+                onClick = {
+                  seeking = if (selected) seeking - value else seeking + value
+                },
+                label = { Text(label) },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = SparkPinkSoft,
+                  selectedLabelColor = SparkPink,
+                ),
+              )
+            }
+          }
+          Text(
+            "Leave all unselected to see everyone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = SparkSlate500,
+          )
+
+          Button(
+            onClick = {
+              if (minAge > maxAge) {
+                feedback = false to "Min age cannot exceed max age."
+                return@Button
+              }
+              busy = true
+              scope.launch {
+                val res = repository.updatePreferences(
+                  PreferenceDto(
+                    minAge = minAge,
+                    maxAge = maxAge,
+                    maxDistanceKm = distanceKm.roundToInt(),
+                    seekingGenders = seeking,
+                  )
+                )
+                busy = false
+                when (res) {
+                  is ApiResult.Success -> {
+                    feedback = true to "Preferences saved!"
+                    onUpdated()
+                  }
+                  is ApiResult.Error -> feedback = false to res.message
+                }
+              }
+            },
+            enabled = !busy,
+            colors = ButtonDefaults.buttonColors(containerColor = SparkPink),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp),
+          ) {
+            Text("Save preferences", fontWeight = FontWeight.SemiBold)
+          }
+        }
+      }
+
+      // Location Card
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text("Location", fontWeight = FontWeight.Bold, color = SparkSlate900)
+          Text(
+            text = if (lat != null && lng != null) {
+              "GPS set: %.4f, %.4f".format(lat, lng)
+            } else {
+              "No GPS location set — distance filtering is off."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = SparkSlate500,
+          )
+          OutlinedTextField(
+            value = city,
+            onValueChange = { city = it },
+            label = { Text("City label (optional)") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+          )
+          Button(
+            onClick = {
+              locationPermissionLauncher.launch(
+                arrayOf(
+                  Manifest.permission.ACCESS_FINE_LOCATION,
+                  Manifest.permission.ACCESS_COARSE_LOCATION,
+                )
+              )
+            },
+            enabled = !busy,
+            colors = ButtonDefaults.buttonColors(containerColor = SparkSlate900),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp),
+          ) {
+            Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Use my GPS location", fontWeight = FontWeight.SemiBold)
+          }
+        }
+      }
+
+      // Account Card (Sign Out & Delete Account)
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("Account", fontWeight = FontWeight.Bold, color = SparkSlate900)
+          OutlinedButton(
+            onClick = {
+              scope.launch {
+                repository.logout()
+                onSignedOut()
+              }
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Sign out")
+          }
+          OutlinedButton(
+            onClick = {
+              deletePassword = ""
+              deleteError = null
+              showDeleteDialog = true
+            },
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = SparkRed),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Delete account permanently")
+          }
+        }
+      }
+      Spacer(Modifier.height(24.dp))
+    }
+  }
+
+  if (showDeleteDialog) {
+    AlertDialog(
+      onDismissRequest = { showDeleteDialog = false },
+      title = { Text("Delete account?") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            "This permanently removes your profile, photos, matches, messages, and coin balance.",
+            style = MaterialTheme.typography.bodySmall,
+          )
+          OutlinedTextField(
+            value = deletePassword,
+            onValueChange = { deletePassword = it },
+            label = { Text("Confirm password") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          if (deleteError != null) {
+            Text(deleteError.orEmpty(), color = SparkRed, style = MaterialTheme.typography.bodySmall)
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          colors = ButtonDefaults.buttonColors(containerColor = SparkRed),
+          onClick = {
+            scope.launch {
+              when (val res = repository.deleteAccount(deletePassword)) {
+                is ApiResult.Success -> {
+                  showDeleteDialog = false
+                  onSignedOut()
+                }
+                is ApiResult.Error -> deleteError = res.message
+              }
+            }
+          },
+        ) {
+          Text("Delete")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
+      },
+    )
+  }
+}

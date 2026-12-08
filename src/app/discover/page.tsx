@@ -2,16 +2,40 @@ export const instant = false
 
 import { redirect } from "next/navigation"
 import { auth } from "@/auth"
+import { prisma } from "@/lib/prisma"
+import { getAppSettings } from "@/lib/app-settings"
+import AppNav from "@/components/app-nav"
 import SwipeDeck from "./swipe-deck"
 
 export default async function DiscoverPage() {
   const session = await auth()
   if (!session?.user?.id) redirect("/login")
+  const isAdmin = (session.user as { role?: string }).role === "ADMIN"
+
+  const [user, settings] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { coinBalance: true, boostedUntil: true },
+    }),
+    getAppSettings(),
+  ])
+
+  const now = new Date()
+  const initialWallet = {
+    coinBalance: user?.coinBalance ?? 0,
+    isBoosted: Boolean(user?.boostedUntil && user.boostedUntil > now),
+    boostedUntil: user?.boostedUntil?.toISOString() ?? null,
+    superLikeCoinCost: settings.superLikeCoinCost,
+    boostCoinCost: settings.boostCoinCost,
+    boostDurationMinutes: settings.boostDurationMinutes,
+  }
 
   return (
-    <main className="mx-auto max-w-md p-6">
-      <h1 className="mb-4 text-2xl font-semibold">Discover</h1>
-      <SwipeDeck />
-    </main>
+    <div className="min-h-dvh bg-gradient-to-b from-rose-50/50 via-slate-50 to-slate-100/80 text-slate-900">
+      <AppNav isAdmin={isAdmin} />
+      <main className="mx-auto flex max-w-lg flex-col items-center px-4 py-5 sm:py-8">
+        <SwipeDeck initialWallet={initialWallet} />
+      </main>
+    </div>
   )
 }

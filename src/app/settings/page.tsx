@@ -3,11 +3,13 @@ export const instant = false
 import { redirect } from "next/navigation"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
+import AppNav from "@/components/app-nav"
 import SettingsForm from "./settings-form"
 
 export default async function SettingsPage() {
   const session = await auth()
   if (!session?.user?.id) redirect("/login")
+  const isAdmin = (session.user as { role?: string }).role === "ADMIN"
 
   const [pref, profile] = await Promise.all([
     prisma.preference.findUnique({ where: { userId: session.user.id } }),
@@ -23,32 +25,43 @@ export default async function SettingsPage() {
   ])
 
   return (
-    <main className="mx-auto max-w-md p-6">
-      <h1 className="mb-4 text-2xl font-semibold">Settings</h1>
-      <SettingsForm
-        initialPref={
-          pref
-            ? {
-                minAge: pref.minAge,
-                maxAge: pref.maxAge,
-                maxDistanceKm: pref.maxDistanceKm,
-                seekingGenders: pref.seekingGenders,
-              }
-            : null
-        }
-        initialLocation={
-          profile
-            ? {
-                latitude: profile.latitude,
-                longitude: profile.longitude,
-                city: profile.city,
-                locationUpdatedAt: profile.locationUpdatedAt
-                  ? profile.locationUpdatedAt.toISOString()
-                  : null,
-              }
-            : null
-        }
-      />
-    </main>
+    <div className="min-h-dvh bg-slate-50 text-slate-900">
+      <AppNav isAdmin={isAdmin} />
+      <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Settings & Preferences
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Fine-tune who appears in your Discover feed and keep your location up to date.
+          </p>
+        </div>
+
+        <SettingsForm
+          initialPref={
+            pref
+              ? {
+                  minAge: pref.minAge,
+                  maxAge: pref.maxAge,
+                  maxDistanceKm: pref.maxDistanceKm,
+                  seekingGenders: pref.seekingGenders,
+                }
+              : null
+          }
+          initialLocation={
+            profile
+              ? {
+                  latitude: profile.latitude,
+                  longitude: profile.longitude,
+                  city: profile.city,
+                  locationUpdatedAt: profile.locationUpdatedAt
+                    ? profile.locationUpdatedAt.toISOString()
+                    : null,
+                }
+              : null
+          }
+        />
+      </main>
+    </div>
   )
 }

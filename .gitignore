@@ -42,3 +42,11 @@ next-env.d.ts
 
 /src/generated/prisma
 uploads/
+
+# Android build outputs & local SDK config
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/*.iml

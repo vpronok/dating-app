@@ -26,11 +26,21 @@ export default function UserActions({
   }
 
   return isActive ? (
-    <button onClick={() => act("suspend")} disabled={busy} className="rounded border border-red-400 px-3 py-1 text-xs text-red-600">
+    <button
+      type="button"
+      onClick={() => act("suspend")}
+      disabled={busy}
+      className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+    >
       Suspend
     </button>
   ) : (
-    <button onClick={() => act("activate")} disabled={busy} className="rounded border border-green-400 px-3 py-1 text-xs text-green-600">
+    <button
+      type="button"
+      onClick={() => act("activate")}
+      disabled={busy}
+      className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+    >
       Activate
     </button>
   )

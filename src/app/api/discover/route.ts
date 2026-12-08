@@ -1,19 +1,27 @@
 import { NextResponse } from "next/server"
-import { auth } from "@/auth"
+import { getAuthUser } from "@/lib/mobile-auth"
 import { prisma } from "@/lib/prisma"
 import { haversineKm } from "@/lib/geo"
+import { hasPaidContactAccess, redactContactInfo } from "@/lib/contact-filter"
 
-export async function GET() {
-  const session = await auth()
-  if (!session?.user?.id) {
+export async function GET(req: Request) {
+  const authUser = await getAuthUser(req)
+  if (!authUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-  const meId = session.user.id
+  const meId = authUser.id
 
-  const me = await prisma.profile.findUnique({ where: { userId: meId } })
+  const [me, meUser] = await Promise.all([
+    prisma.profile.findUnique({ where: { userId: meId } }),
+    prisma.user.findUnique({
+      where: { id: meId },
+      select: { coinBalance: true, premiumUntil: true },
+    }),
+  ])
   if (!me) {
     return NextResponse.json({ error: "Complete your profile first" }, { status: 400 })
   }
+  const viewerHasPaidAccess = meUser ? hasPaidContactAccess(meUser) : false
 
   const pref = await prisma.preference.findUnique({ where: { userId: meId } })
   const minAge = pref?.minAge ?? 18
@@ -47,9 +55,10 @@ export async function GET() {
       ...(seekingGenders.length > 0 ? { gender: { in: seekingGenders } } : {}),
     },
     include: {
+      user: { select: { boostedUntil: true } },
       photos: {
         where: { status: { not: "REJECTED" } },
-        orderBy: { order: "asc" },
+        orderBy: [{ isPrimary: "desc" }, { order: "asc" }],
       },
     },
     take: 200,
@@ -70,13 +79,21 @@ export async function GET() {
         (now.getTime() - new Date(c.birthDate).getTime()) /
           (1000 * 60 * 60 * 24 * 365.25)
       )
+      const isBoosted = Boolean(
+        c.user.boostedUntil && c.user.boostedUntil > now
+      )
       return {
         userId: c.userId,
         displayName: c.displayName,
-        bio: c.bio,
+        bio:
+          c.bio && !viewerHasPaidAccess
+            ? redactContactInfo(c.bio).content
+            : c.bio,
         city: c.city,
         age,
         interests: c.interests,
+        isVerified: c.isVerified,
+        isBoosted,
         photos: c.photos.map((p) => p.url),
         distanceKm,
       }
@@ -86,7 +103,10 @@ export async function GET() {
       if (c.distanceKm == null) return false
       return c.distanceKm <= maxDistanceKm
     })
-    .sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9))
+    .sort((a, b) => {
+      if (a.isBoosted !== b.isBoosted) return a.isBoosted ? -1 : 1
+      return (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9)
+    })
     .slice(0, 20)
 
   return NextResponse.json({ candidates: results })

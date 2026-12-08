@@ -3,7 +3,13 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 
-export default function PhotoActions({ photoId }: { photoId: string }) {
+export default function PhotoActions({
+  photoId,
+  currentStatus,
+}: {
+  photoId: string
+  currentStatus?: string
+}) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
 
@@ -20,12 +26,22 @@ export default function PhotoActions({ photoId }: { photoId: string }) {
   }
 
   return (
-    <div className="mt-2 flex gap-2">
-      <button onClick={() => act("approve")} disabled={busy} className="flex-1 rounded bg-green-600 px-2 py-1 text-xs text-white">
-        Approve
+    <div className="mt-3 flex gap-2">
+      <button
+        type="button"
+        onClick={() => act("approve")}
+        disabled={busy || currentStatus === "APPROVED"}
+        className="flex-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {currentStatus === "APPROVED" ? "Approved" : "Approve"}
       </button>
-      <button onClick={() => act("reject")} disabled={busy} className="flex-1 rounded bg-red-600 px-2 py-1 text-xs text-white">
-        Reject
+      <button
+        type="button"
+        onClick={() => act("reject")}
+        disabled={busy || currentStatus === "REJECTED"}
+        className="flex-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {currentStatus === "REJECTED" ? "Rejected" : "Reject"}
       </button>
     </div>
   )

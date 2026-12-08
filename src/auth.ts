@@ -26,7 +26,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           .safeParse(credentials)
         if (!parsed.success) return null
 
-        const { email, password } = parsed.data
+        const email = parsed.data.email.trim().toLowerCase()
+        const { password } = parsed.data
         const user = await prisma.user.findUnique({ where: { email } })
         if (!user || !user.password) return null
         if (!user.isActive) return null // suspended users can't log in

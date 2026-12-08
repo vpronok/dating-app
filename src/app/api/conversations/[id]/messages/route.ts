@@ -1,32 +1,51 @@
 import { NextResponse } from "next/server"
-import { auth } from "@/auth"
+import { getAuthUser } from "@/lib/mobile-auth"
 import { prisma } from "@/lib/prisma"
+import { hasPaidContactAccess, redactContactInfo } from "@/lib/contact-filter"
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await auth()
-  if (!session?.user?.id) {
+  const authUser = await getAuthUser(req)
+  if (!authUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const meId = authUser.id
   const { id } = await params
 
-  const convo = await prisma.conversation.findUnique({
-    where: { id },
-    include: { match: true },
-  })
+  const [convo, viewer] = await Promise.all([
+    prisma.conversation.findUnique({
+      where: { id },
+      include: { match: true },
+    }),
+    prisma.user.findUnique({
+      where: { id: meId },
+      select: { coinBalance: true, premiumUntil: true },
+    }),
+  ])
+
   if (!convo) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
   const { userAId, userBId } = convo.match
-  if (session.user.id !== userAId && session.user.id !== userBId) {
+  if (meId !== userAId && meId !== userBId) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const messages = await prisma.message.findMany({
+  const viewerHasPaidAccess = viewer ? hasPaidContactAccess(viewer) : false
+
+  const rawMessages = await prisma.message.findMany({
     where: { conversationId: id },
     orderBy: { createdAt: "asc" },
     take: 100,
+  })
+
+  const messages = rawMessages.map((m) => {
+    if (viewerHasPaidAccess || m.senderId === meId || m.type !== "TEXT") {
+      return { ...m, hasRedactedContact: false }
+    }
+    const { content, redacted } = redactContactInfo(m.content)
+    return { ...m, content, hasRedactedContact: redacted }
   })
 
   return NextResponse.json({ messages })

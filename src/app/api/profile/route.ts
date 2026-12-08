@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
-import { auth } from "@/auth"
+import { getAuthUser } from "@/lib/mobile-auth"
 import { prisma } from "@/lib/prisma"
+import { containsContactInfo, hasPaidContactAccess } from "@/lib/contact-filter"
 
 const profileSchema = z.object({
   displayName: z.string().min(1).max(50),
@@ -12,23 +13,23 @@ const profileSchema = z.object({
   interests: z.array(z.string()).default([]),
 })
 
-export async function GET() {
-  const session = await auth()
-  if (!session?.user?.id) {
+export async function GET(req: Request) {
+  const authUser = await getAuthUser(req)
+  if (!authUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   const profile = await prisma.profile.findUnique({
-    where: { userId: session.user.id },
-    include: { photos: { orderBy: { order: "asc" } } },
+    where: { userId: authUser.id },
+    include: { photos: { orderBy: [{ isPrimary: "desc" }, { order: "asc" }] } },
   })
 
   return NextResponse.json({ profile })
 }
 
 export async function PUT(req: Request) {
-  const session = await auth()
-  if (!session?.user?.id) {
+  const authUser = await getAuthUser(req)
+  if (!authUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
@@ -47,22 +48,43 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: "You must be at least 18" }, { status: 400 })
   }
 
+  // Prevent free / 0-coin users from bypassing chat restrictions via bio or display name
+  const user = await prisma.user.findUnique({
+    where: { id: authUser.id },
+    select: { coinBalance: true, premiumUntil: true },
+  })
+  if (
+    (!user || !hasPaidContactAccess(user)) &&
+    (containsContactInfo(data.displayName) ||
+      (data.bio ? containsContactInfo(data.bio) : false))
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Sharing phone numbers or social handles in your profile requires coins or Premium.",
+      },
+      { status: 400 }
+    )
+  }
+
+  const normalizedGender = data.gender.trim().toLowerCase()
+
   const profile = await prisma.profile.upsert({
-    where: { userId: session.user.id },
+    where: { userId: authUser.id },
     update: {
       displayName: data.displayName,
       bio: data.bio,
       birthDate,
-      gender: data.gender,
+      gender: normalizedGender,
       city: data.city,
       interests: data.interests,
     },
     create: {
-      userId: session.user.id,
+      userId: authUser.id,
       displayName: data.displayName,
       bio: data.bio,
       birthDate,
-      gender: data.gender,
+      gender: normalizedGender,
       city: data.city,
       interests: data.interests,
     },

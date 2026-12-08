@@ -24,6 +24,9 @@ export async function POST(
   } else if (parsed.data.action === "review") {
     await prisma.report.update({ where: { id }, data: { status: "REVIEWED" } })
   } else {
+    if (report.reportedId === admin.userId) {
+      return NextResponse.json({ error: "Cannot ban your own account" }, { status: 400 })
+    }
     await prisma.$transaction([
       prisma.report.update({ where: { id }, data: { status: "ACTIONED" } }),
       prisma.user.update({ where: { id: report.reportedId }, data: { isActive: false } }),

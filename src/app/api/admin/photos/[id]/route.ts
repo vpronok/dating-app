@@ -16,6 +16,9 @@ export async function POST(
   const parsed = schema.safeParse(await req.json())
   if (!parsed.success) return NextResponse.json({ error: "Invalid" }, { status: 400 })
 
+  const existing = await prisma.photo.findUnique({ where: { id }, select: { id: true } })
+  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 })
+
   const status = parsed.data.action === "approve" ? "APPROVED" : "REJECTED"
   await prisma.photo.update({ where: { id }, data: { status } })
 

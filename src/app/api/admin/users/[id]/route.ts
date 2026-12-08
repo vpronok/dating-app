@@ -16,6 +16,13 @@ export async function POST(
   const parsed = schema.safeParse(await req.json())
   if (!parsed.success) return NextResponse.json({ error: "Invalid" }, { status: 400 })
 
+  if (id === admin.userId && parsed.data.action === "suspend") {
+    return NextResponse.json({ error: "Cannot suspend your own account" }, { status: 400 })
+  }
+
+  const target = await prisma.user.findUnique({ where: { id }, select: { id: true } })
+  if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 })
+
   await prisma.user.update({
     where: { id },
     data: { isActive: parsed.data.action === "activate" },

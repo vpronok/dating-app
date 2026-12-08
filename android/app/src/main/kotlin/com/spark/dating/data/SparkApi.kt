@@ -1,0 +1,116 @@
+package com.spark.dating.data
+
+import okhttp3.MultipartBody
+import retrofit2.Response
+import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
+import retrofit2.http.HTTP
+import retrofit2.http.Multipart
+import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.PUT
+import retrofit2.http.Part
+import retrofit2.http.Path
+
+interface SparkApi {
+  // Mobile Auth
+  @POST("/api/mobile/auth/register")
+  suspend fun register(@Body body: AuthRequest): Response<AuthResponse>
+
+  @POST("/api/mobile/auth/login")
+  suspend fun login(@Body body: AuthRequest): Response<AuthResponse>
+
+  @POST("/api/mobile/auth/refresh")
+  suspend fun refresh(@Body body: RefreshRequest): Response<AuthResponse>
+
+  @POST("/api/mobile/auth/logout")
+  suspend fun logout(@Body body: LogoutRequest): Response<OkResponse>
+
+  @GET("/api/mobile/me")
+  suspend fun getMe(): Response<MeResponse>
+
+  @HTTP(method = "DELETE", path = "/api/account", hasBody = true)
+  suspend fun deleteAccount(@Body body: DeleteAccountRequest): Response<OkResponse>
+
+  // Profile, Photos, Location, Verification
+  @GET("/api/profile")
+  suspend fun getProfile(): Response<ProfileResponse>
+
+  @PUT("/api/profile")
+  suspend fun updateProfile(@Body body: ProfileUpdateRequest): Response<ProfileResponse>
+
+  @Multipart
+  @POST("/api/profile/photo")
+  suspend fun uploadProfilePhoto(@Part file: MultipartBody.Part): Response<PhotoUploadResponse>
+
+  @PATCH("/api/profile/photo/{id}")
+  suspend fun setPrimaryPhoto(@Path("id") id: String): Response<OkResponse>
+
+  @DELETE("/api/profile/photo/{id}")
+  suspend fun deletePhoto(@Path("id") id: String): Response<OkResponse>
+
+  @POST("/api/profile/location")
+  suspend fun updateLocation(@Body body: LocationUpdateRequest): Response<OkResponse>
+
+  @Multipart
+  @POST("/api/profile/verify")
+  suspend fun submitVerificationSelfie(@Part file: MultipartBody.Part): Response<VerificationResponse>
+
+  // Preferences
+  @GET("/api/preferences")
+  suspend fun getPreferences(): Response<PreferenceResponse>
+
+  @PUT("/api/preferences")
+  suspend fun updatePreferences(@Body body: PreferenceDto): Response<PreferenceResponse>
+
+  // Discover, Swiping & Boost
+  @GET("/api/discover")
+  suspend fun getDiscover(): Response<DiscoverResponse>
+
+  @POST("/api/swipe")
+  suspend fun swipe(@Body body: SwipeRequest): Response<SwipeResponse>
+
+  @POST("/api/boost")
+  suspend fun boostProfile(): Response<BoostResponse>
+
+  // Matches & Chat
+  @GET("/api/matches")
+  suspend fun getMatches(): Response<MatchesResponse>
+
+  @GET("/api/conversations/{id}/messages")
+  suspend fun getMessages(@Path("id") conversationId: String): Response<MessagesResponse>
+
+  @GET("/api/conversations/unread")
+  suspend fun getUnread(): Response<UnreadResponse>
+
+  @GET("/api/socket-token")
+  suspend fun getSocketToken(): Response<SocketTokenResponse>
+
+  @Multipart
+  @POST("/api/chat/upload")
+  suspend fun uploadChatImage(@Part file: MultipartBody.Part): Response<ChatUploadResponse>
+
+  // Safety
+  @POST("/api/block")
+  suspend fun blockUser(@Body body: BlockRequest): Response<OkResponse>
+
+  @POST("/api/report")
+  suspend fun reportUser(@Body body: ReportRequest): Response<OkResponse>
+
+  // Wallet & Google Play Billing
+  @GET("/api/wallet")
+  suspend fun getWallet(): Response<WalletDetailResponse>
+
+  @GET("/api/payments/google-play/products")
+  suspend fun getGooglePlayProducts(): Response<GooglePlayProductsResponse>
+
+  @POST("/api/payments/google-play/verify")
+  suspend fun verifyGooglePlayPurchase(
+    @Body body: GooglePlayVerifyRequest,
+  ): Response<GooglePlayVerifyResponse>
+
+  // FCM Device Tokens
+  @POST("/api/devices/register")
+  suspend fun registerDevice(@Body body: DeviceTokenRequest): Response<OkResponse>
+}

@@ -22,6 +22,12 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
+  // Monetization wallet & status
+  coinBalance      Int       @default(0)
+  freeMessagesUsed Int       @default(0)
+  premiumUntil     DateTime?
+  boostedUntil     DateTime?
+
   profile    Profile?
   preference Preference?
 
@@ -36,10 +42,16 @@ model User {
 
   messages Message[]
 
-  blocksSent      Block[]  @relation("blocker")
-  blocksReceived  Block[]  @relation("blocked")
-  reportsSent     Report[] @relation("reporter")
-  reportsReceived Report[] @relation("reported")
+  blocksSent           Block[]               @relation("blocker")
+  blocksReceived       Block[]               @relation("blocked")
+  reportsSent          Report[]              @relation("reporter")
+  reportsReceived      Report[]              @relation("reported")
+  verificationRequests VerificationRequest[]
+  coinTransactions     CoinTransaction[]     @relation("userCoinTx")
+  adminCreditsGranted  CoinTransaction[]     @relation("adminCoinTx")
+  paymentTransactions  PaymentTransaction[]
+  refreshTokens        RefreshToken[]
+  deviceTokens         DeviceToken[]
 }
 
 // ---- Auth.js required models ----
@@ -230,9 +242,148 @@ model Report {
   @@index([status])
 }
 
+model VerificationRequest {
+  id         String             @id @default(uuid())
+  userId     String
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  selfieUrl  String
+  status     VerificationStatus @default(PENDING)
+  createdAt  DateTime           @default(now())
+  reviewedAt DateTime?
+
+  @@index([userId])
+  @@index([status])
+}
+
+// ----------------------------------------------------------
+// MOBILE AUTH & PUSH NOTIFICATIONS (Android / Native clients)
+// ----------------------------------------------------------
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  deviceId  String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model DeviceToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  platform  String   @default("ANDROID")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// ----------------------------------------------------------
+// MONETIZATION (wallet ledger & payment transactions)
+// ----------------------------------------------------------
+model CoinTransaction {
+  id               String              @id @default(uuid())
+  userId           String
+  user             User                @relation("userCoinTx", fields: [userId], references: [id], onDelete: Cascade)
+  amount           Int                 // positive for credits, negative for spends
+  balanceAfter     Int
+  type             CoinTransactionType
+  description      String
+  reference        String?
+  grantedByAdminId String?
+  grantedByAdmin   User?               @relation("adminCoinTx", fields: [grantedByAdminId], references: [id], onDelete: SetNull)
+  createdAt        DateTime            @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model PaymentTransaction {
+  id            String          @id @default(uuid())
+  userId        String
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind          PaymentKind
+  provider      PaymentProvider
+  status        PaymentStatus   @default(PENDING)
+  amountUsd     Float
+  amountKes     Int?
+  coinsGranted  Int             @default(0)
+  premiumDays   Int             @default(0)
+  phoneNumber   String?
+  externalRef   String?
+  failureReason String?
+  completedAt   DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@index([externalRef])
+}
+
+// ----------------------------------------------------------
+// APP SETTINGS (singleton admin-configurable policies)
+// ----------------------------------------------------------
+model AppSetting {
+  id                     String            @id @default("singleton")
+  photoApprovalMode      PhotoApprovalMode @default(AUTO_APPROVE)
+  freeMessageLimit       Int               @default(6)
+  messageCoinCost        Int               @default(1)
+  superLikeCoinCost      Int               @default(3)
+  boostCoinCost          Int               @default(10)
+  boostDurationMinutes   Int               @default(30)
+  premiumMonthlyPriceUsd Float             @default(9.99)
+  usdToKesRate           Float             @default(130)
+  updatedAt              DateTime          @updatedAt
+}
+
 // ----------------------------------------------------------
 // ENUMS
 // ----------------------------------------------------------
+enum PhotoApprovalMode {
+  AUTO_APPROVE
+  MANUAL_REVIEW
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CoinTransactionType {
+  PURCHASE
+  MESSAGE_SPEND
+  SUPERLIKE_SPEND
+  BOOST_SPEND
+  ADMIN_CREDIT
+  ADMIN_DEBIT
+  REFUND
+}
+
+enum PaymentKind {
+  COIN_TOPUP
+  PREMIUM_MONTHLY
+}
+
+enum PaymentProvider {
+  MPESA_STK
+  CARD
+  GOOGLE_PLAY
+  SANDBOX
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  MANUALLY_CREDITED
+}
+
 enum UserRole {
   MEMBER
   ADMIN
