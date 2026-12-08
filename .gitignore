@@ -41,7 +41,7 @@ yarn-error.log*
 next-env.d.ts
 
 /src/generated/prisma
-uploads/
+/uploads/
 
 # Android build outputs & local SDK config
 android/local.properties
