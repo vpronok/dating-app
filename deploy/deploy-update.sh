@@ -12,11 +12,11 @@ echo "==> Pulling latest code..."
 git pull --ff-only
 
 echo "==> Installing web dependencies..."
-npm ci
+npm ci --include=dev
 
 echo "==> Generating Prisma client & running production migrations..."
-npx prisma generate
-npx prisma migrate deploy
+./node_modules/.bin/prisma generate --config prisma7.config.ts
+./node_modules/.bin/prisma migrate deploy --config prisma7.config.ts
 
 echo "==> Building Next.js production bundle..."
 rm -rf .next

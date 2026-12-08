@@ -18,6 +18,11 @@ type DarajaCallbackBody = {
 export async function POST(req: Request) {
   const payload = (await req.json().catch(() => ({}))) as DarajaCallbackBody
   const cb = payload.Body?.stkCallback
+  console.log("[M-Pesa Callback]", {
+    checkoutRequestId: cb?.CheckoutRequestID,
+    resultCode: cb?.ResultCode,
+    resultDesc: cb?.ResultDesc,
+  })
   if (!cb?.CheckoutRequestID) {
     return NextResponse.json({ ResultCode: 0, ResultDesc: "Ignored" })
   }

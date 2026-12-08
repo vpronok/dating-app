@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
   CheckCircle2,
@@ -87,6 +87,8 @@ export default function WalletClient({
       !initialData.gateways.paystackConfigured
   )
   const [busy, setBusy] = useState(false)
+  const [pollingPaymentId, setPollingPaymentId] = useState<string | null>(null)
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [boostBusy, setBoostBusy] = useState(false)
   const [feedback, setFeedback] = useState<{
     type: "success" | "info" | "error"
@@ -128,6 +130,69 @@ export default function WalletClient({
     }
     router.refresh()
   }
+
+  useEffect(() => {
+    if (!pollingPaymentId) return
+    let attempts = 0
+    const maxAttempts = 20 // 60 seconds total
+
+    const stopPolling = () => {
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current)
+        pollTimerRef.current = null
+      }
+      setPollingPaymentId(null)
+    }
+
+    pollTimerRef.current = setInterval(async () => {
+      attempts += 1
+      try {
+        const res = await fetch(
+          `/api/payments/mpesa/status?paymentId=${encodeURIComponent(pollingPaymentId)}`
+        )
+        if (res.ok) {
+          const statusData = await res.json()
+          if (statusData.status === "COMPLETED") {
+            stopPolling()
+            setFeedback({
+              type: "success",
+              text: statusData.message ?? "M-Pesa payment confirmed!",
+            })
+            await refreshWallet()
+            return
+          }
+          if (statusData.status === "FAILED") {
+            stopPolling()
+            setFeedback({
+              type: "error",
+              text: statusData.message ?? "M-Pesa payment failed or was cancelled.",
+            })
+            await refreshWallet()
+            return
+          }
+        }
+      } catch {
+        // retry on transient network glitch
+      }
+
+      if (attempts >= maxAttempts) {
+        stopPolling()
+        setFeedback({
+          type: "info",
+          text: "Still waiting on M-Pesa confirmation. If you completed payment on your phone, refresh in a moment or ask an admin to verify it.",
+        })
+        await refreshWallet()
+      }
+    }, 3000)
+
+    return () => {
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current)
+        pollTimerRef.current = null
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pollingPaymentId])
 
   async function checkout(kind: "COIN_TOPUP" | "PREMIUM_MONTHLY") {
     setFeedback(null)
@@ -174,6 +239,14 @@ export default function WalletClient({
           type: data.status === "COMPLETED" ? "success" : "info",
           text: data.message ?? "Payment submitted.",
         })
+        if (
+          data.status === "PENDING" &&
+          method === "MPESA_STK" &&
+          wallet.gateways.mpesaConfigured &&
+          data.payment?.id
+        ) {
+          setPollingPaymentId(data.payment.id)
+        }
         await refreshWallet()
       }
     } catch {

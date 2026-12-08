@@ -72,6 +72,7 @@ openssl rand -base64 48   # -> SOCKET_JWT_SECRET
 DATABASE_URL="postgresql://dating_user:STRONG_DB_PASSWORD@127.0.0.1:5432/dating_db"
 REDIS_URL="redis://127.0.0.1:6379"
 AUTH_SECRET="<paste-secret-1>"
+AUTH_URL="https://YOUR_DOMAIN"
 AUTH_TRUST_HOST="true"
 SOCKET_JWT_SECRET="<paste-secret-2>"
 NEXT_PUBLIC_APP_URL="https://YOUR_DOMAIN"
@@ -117,9 +118,9 @@ chmod 600 /var/www/spark/.env /var/www/spark/socket-server/.env
 ## 5. Build, Migrate & Start with PM2
 ```bash
 cd /var/www/spark
-npm ci
-npx prisma generate
-npx prisma migrate deploy
+npm ci --include=dev
+./node_modules/.bin/prisma generate --config prisma7.config.ts
+./node_modules/.bin/prisma migrate deploy --config prisma7.config.ts
 npm run build
 
 cd /var/www/spark/socket-server

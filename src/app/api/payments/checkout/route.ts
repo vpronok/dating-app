@@ -120,7 +120,7 @@ export async function POST(req: Request) {
         phoneNumber: normalizedPhone!,
         amountKes,
         accountRef: `SPK${payment.id.slice(0, 8).toUpperCase()}`,
-        description: kind === "COIN_TOPUP" ? "SparkLovo Coins" : "SparkLovo Premium",
+        description: kind === "COIN_TOPUP" ? "SparkLovo" : "SparkLovo Pro",
       })
       if (!stk.ok) {
         await prisma.paymentTransaction.update({
