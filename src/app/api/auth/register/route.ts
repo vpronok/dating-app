@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import bcrypt from "bcryptjs"
 import { z } from "zod"
 import { prisma } from "@/lib/prisma"
+import { issueAndSendVerificationEmail } from "@/lib/email-verification"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 
 const schema = z.object({
@@ -38,5 +39,13 @@ export async function POST(req: Request) {
     data: { email, password: hashed },
   })
 
-  return NextResponse.json({ id: user.id, email: user.email }, { status: 201 })
+  const emailResult = await issueAndSendVerificationEmail(user.email)
+  if (!emailResult.ok) {
+    console.error("Failed to send signup verification email:", emailResult.error)
+  }
+
+  return NextResponse.json(
+    { id: user.id, email: user.email, requiresVerification: true },
+    { status: 201 }
+  )
 }

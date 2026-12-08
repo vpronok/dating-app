@@ -33,7 +33,14 @@ export async function POST(req: Request) {
   const email = parsed.data.email.toLowerCase()
   const user = await prisma.user.findUnique({
     where: { email },
-    select: { id: true, email: true, password: true, role: true, isActive: true },
+    select: {
+      id: true,
+      email: true,
+      password: true,
+      role: true,
+      isActive: true,
+      emailVerified: true,
+    },
   })
 
   if (!user || !user.password) {
@@ -55,6 +62,17 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { error: "Invalid email or password" },
       { status: 401 }
+    )
+  }
+
+  if (!user.emailVerified && user.role !== "ADMIN") {
+    return NextResponse.json(
+      {
+        error:
+          "Please verify your email address before signing in. Check your inbox for the SparkLovo confirmation link.",
+        code: "EMAIL_NOT_VERIFIED",
+      },
+      { status: 403 }
     )
   }
 

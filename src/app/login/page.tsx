@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { signIn } from "next-auth/react"
-import { Eye, EyeOff, Heart } from "lucide-react"
+import { Eye, EyeOff, Heart, Mail } from "lucide-react"
 
 export default function LoginPage() {
   const router = useRouter()
@@ -12,11 +12,16 @@ export default function LoginPage() {
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState("")
+  const [needsVerification, setNeedsVerification] = useState(false)
+  const [resending, setResending] = useState(false)
+  const [resendNote, setResendNote] = useState("")
   const [loading, setLoading] = useState(false)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError("")
+    setNeedsVerification(false)
+    setResendNote("")
     setLoading(true)
 
     const result = await signIn("credentials", {
@@ -28,12 +33,43 @@ export default function LoginPage() {
     setLoading(false)
 
     if (result?.error) {
-      setError("Invalid email or password")
+      if (result.code === "EMAIL_NOT_VERIFIED") {
+        setNeedsVerification(true)
+        setError(
+          "Please verify your email address before logging in. Check your inbox for the SparkLovo confirmation link."
+        )
+      } else {
+        setError("Invalid email or password")
+      }
       return
     }
 
     router.push("/discover")
     router.refresh()
+  }
+
+  async function handleResendVerification() {
+    const trimmed = email.trim().toLowerCase()
+    if (!trimmed || resending) return
+    setResending(true)
+    setResendNote("")
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmed }),
+      })
+      if (res.ok) {
+        setResendNote("Fresh confirmation link sent! Check your inbox and spam folder.")
+      } else {
+        const data = await res.json().catch(() => ({}))
+        setResendNote(data.error ?? "Please wait a moment before trying again.")
+      }
+    } catch {
+      setResendNote("Network error. Please try again.")
+    } finally {
+      setResending(false)
+    }
   }
 
   return (
@@ -56,8 +92,32 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700">
-              {error}
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-sm font-medium ${
+                needsVerification
+                  ? "border-amber-200 bg-amber-50 text-amber-900"
+                  : "border-red-200 bg-red-50 text-red-700"
+              }`}
+            >
+              <p>{error}</p>
+              {needsVerification && (
+                <div className="mt-2.5 space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={resending}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    {resending ? "Sending…" : "Resend verification email"}
+                  </button>
+                  {resendNote && (
+                    <p className="text-xs font-medium text-emerald-700">
+                      {resendNote}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

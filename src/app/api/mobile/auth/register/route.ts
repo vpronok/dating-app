@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import bcrypt from "bcryptjs"
 import { z } from "zod"
 import { prisma } from "@/lib/prisma"
-import { issueSessionTokens } from "@/lib/mobile-auth"
+import { issueAndSendVerificationEmail } from "@/lib/email-verification"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 
 const schema = z.object({
@@ -45,6 +45,15 @@ export async function POST(req: Request) {
     select: { id: true, email: true, role: true },
   })
 
-  const tokens = await issueSessionTokens(user, parsed.data.deviceId)
-  return NextResponse.json(tokens, { status: 201 })
+  await issueAndSendVerificationEmail(user.email)
+
+  return NextResponse.json(
+    {
+      error:
+        "Account created! Please check your email and click the SparkLovo confirmation link before signing in.",
+      code: "EMAIL_NOT_VERIFIED",
+      requiresVerification: true,
+    },
+    { status: 403 }
+  )
 }
