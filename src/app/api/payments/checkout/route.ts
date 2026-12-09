@@ -165,7 +165,7 @@ export async function POST(req: Request) {
     })
 
     const init = await initializePaystackTransaction({
-      email: user?.email ?? "customer@spark.app",
+      email: user?.email ?? "customer@sparklovo.com",
       amountKes,
       amountUsd,
       reference: ref,

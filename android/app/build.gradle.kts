@@ -6,13 +6,23 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+// Auto-enable Google Services / FCM once android/app/google-services.json is added
+if (file("google-services.json").exists()) {
+  apply(plugin = "com.google.gms.google-services")
+}
+
 val localProps = Properties().apply {
   val f = rootProject.file("local.properties")
   if (f.exists()) f.inputStream().use { load(it) }
 }
 
-val apiBaseUrl = (localProps.getProperty("spark.apiBaseUrl") ?: "http://10.0.2.2:3000").trimEnd('/')
-val socketUrl = (localProps.getProperty("spark.socketUrl") ?: "http://10.0.2.2:4000").trimEnd('/')
+val keystoreProps = Properties().apply {
+  val f = rootProject.file("keystore.properties")
+  if (f.exists()) f.inputStream().use { load(it) }
+}
+
+val apiBaseUrl = (localProps.getProperty("spark.apiBaseUrl") ?: "https://sparklovo.com").trimEnd('/')
+val socketUrl = (localProps.getProperty("spark.socketUrl") ?: "https://ws.sparklovo.com").trimEnd('/')
 
 android {
   namespace = "com.spark.dating"
@@ -29,10 +39,22 @@ android {
     buildConfigField("String", "SOCKET_URL", "\"$socketUrl\"")
   }
 
+  signingConfigs {
+    if (keystoreProps.getProperty("storeFile") != null) {
+      create("release") {
+        storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+        storePassword = keystoreProps.getProperty("storePassword")
+        keyAlias = keystoreProps.getProperty("keyAlias")
+        keyPassword = keystoreProps.getProperty("keyPassword")
+      }
+    }
+  }
+
   buildTypes {
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      signingConfigs.findByName("release")?.let { signingConfig = it }
     }
   }
 
@@ -96,9 +118,10 @@ dependencies {
     exclude(group = "org.json", module = "json")
   }
 
-  // Google Play Billing & Location
+  // Google Play Billing, Location & Firebase Cloud Messaging
   implementation(libs.billing.ktx)
   implementation(libs.play.services.location)
+  implementation(libs.firebase.messaging)
 
   // Tests
   testImplementation(libs.junit)

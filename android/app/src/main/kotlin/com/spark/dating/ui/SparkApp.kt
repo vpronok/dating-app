@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,6 +47,7 @@ import com.spark.dating.data.ApiResult
 import com.spark.dating.data.MatchOtherUserDto
 import com.spark.dating.data.MeResponse
 import com.spark.dating.data.WalletSummaryDto
+import com.spark.dating.push.SparkFirebaseMessagingService
 import com.spark.dating.ui.auth.AuthScreen
 import com.spark.dating.ui.chat.ChatScreen
 import com.spark.dating.ui.discover.DiscoverScreen
@@ -157,6 +159,7 @@ fun SparkApp(container: AppContainer) {
       refreshMe()
       socketManager.connect()
       socketManager.refreshUnread()
+      SparkFirebaseMessagingService.syncCurrentToken(repository)
     } else {
       socketManager.disconnect()
       me = null
@@ -258,6 +261,7 @@ fun SparkApp(container: AppContainer) {
 
   Scaffold(
     containerColor = SparkBg,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     bottomBar = {
       NavigationBar(
         containerColor = Color.White,

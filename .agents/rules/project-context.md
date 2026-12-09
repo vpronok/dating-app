@@ -21,7 +21,7 @@ trigger: always_on
 - **Auth**: Auth.js v5 (`next-auth@beta`) + `@auth/prisma-adapter` + Credentials provider (mandatory JWT session strategy), `bcryptjs`, `zod`, `AUTH_SECRET` in `.env`.
 - **Database**: PostgreSQL (`dating_db`, user `dating_user`) via Prisma 7.10.1 (`prisma7.config.ts`, `@prisma/adapter-pg` + `pg` in `src/lib/prisma.ts`, generator `prisma-client-js`).
 - **Real-Time Chat**: Standalone Socket.io server in `socket-server/` using `@socket.io/redis-adapter` + Redis + short-lived JWT handshake issued by `/api/socket-token` (`SOCKET_JWT_SECRET`).
-- **Hosting Target**: Linode (Debian/Ubuntu).
+- **Hosting**: Live in production on Worldstream at `https://sparklovo.com` (and `https://ws.sparklovo.com`), brand name **SparkLovo**.
 
 ## Key Technical Conventions & Gotchas
 - **Next.js 16 `proxy.ts`**: Route protection lives in `src/proxy.ts` (`export default NextAuth(authConfig).auth`, never `middleware.ts`), importing only edge-safe `src/auth.config.ts`.
@@ -68,14 +68,19 @@ trigger: always_on
     - Toolchain installed in WSL Debian: OpenJDK 21 (`default-jdk`), Android CLI (`/root/.local/bin/android`), and Android SDK 35/36 (`/root/Android/Sdk`). Build with `cd android && ./gradlew testDebugUnitTest assembleDebug` (outputs `android/app/build/outputs/apk/debug/app-debug.apk`).
     - Automatic Bearer JWT + rotating refresh token authentication (`AuthNetwork.kt`, `SessionStore.kt`), real-time Socket.io presence/typing/read receipts/unread badges (`SocketManager.kt`), and Android notification channels (`PushNotificationHelper.kt`).
     - Full feature parity across `AuthScreen`, `DiscoverScreen` (draggable swipe deck, multi-photo carousel, Super Like, Profile Boost, Match modal), `MatchesScreen` (live Online/Offline dots + unread counts), `ChatScreen` (image sharing, read receipts, typing, Report/Block, contact-redaction notices, 6-free-message paywall), `ProfileScreen` (DOB dropdowns, photo grid, selfie verification), `SettingsScreen` (discovery filters, GPS capture, Play Store account deletion), and `WalletScreen` (**Google Play Billing only** for coin packs + Monthly Premium, with Debug Sandbox verification for local dev).
-11. **Web Production Readiness & Linode Deployment Kit**:
-    - Persistent `UPLOAD_DIR` support in `src/lib/storage.ts` and `/api/uploads/[filename]` (set `UPLOAD_DIR=/var/lib/spark-uploads` on Linode VPS).
-    - Resend transactional email password reset (`src/lib/email.ts`, `/api/auth/forgot-password`, `/api/auth/reset-password`, `/forgot-password`, `/reset-password`) using SHA-256 hashed tokens in `VerificationToken` and revoking mobile refresh tokens on reset.
-    - Public legal & trust pages (`/privacy`, `/terms`, `/safety`, `/delete-account`) linked from the landing page footer.
-    - Production hardening: `trustHost: true` in `src/auth.config.ts`, HTTP security headers in `next.config.ts`, `/api/health` DB probe, email normalization on web auth, fixed-window rate limiting (`src/lib/rate-limit.ts`) on auth/reset routes, and multi-origin `CLIENT_ORIGIN` CORS in `socket-server/index.js`.
-    - Linode deploy kit in `deploy/` (`ecosystem.config.cjs`, `nginx-spark.conf`, `backup-db.sh`, `deploy-update.sh`, `LINODE_DEPLOY.md`); verified zero-warning `npm run build` across all 59 routes.
+11. **SparkLovo Web Production Launch (`https://sparklovo.com`, Worldstream)**:
+    - Uniform **SparkLovo** branding across Web, Admin Console, Emails, Legal pages, and Android app.
+    - Persistent `UPLOAD_DIR` support in `src/lib/storage.ts` and `/api/uploads/[filename]` (`.gitignore` fixed to `/uploads/` so the serving route is tracked in git; `UPLOAD_DIR=/var/lib/spark-uploads` in production).
+    - Resend transactional emails (`src/lib/email.ts`, `src/lib/email-verification.ts`): Welcome + 24h email verification enforced on web & mobile signup/login (`ADMIN` exempted, `/verify-email`, `/api/auth/verify-email`, `/api/auth/resend-verification`) plus password reset (`/forgot-password`, `/reset-password`).
+    - Live M-Pesa Buy Goods Till (`CustomerBuyGoodsOnline`) verified in production with EAT (UTC+3) timestamps, `/api/payments/mpesa/status` polling, and Daraja `4999` still-processing handling.
+    - Public legal & trust pages (`/privacy`, `/terms`, `/safety`, `/delete-account`) linked from landing page & Android Auth screen.
+    - Production hardening: `trustHost: true` + `AUTH_URL`, HTTP security headers, `/api/health` DB probe, auth rate limiting, and multi-origin Socket.io CORS; deploy kit in `deploy/`.
+12. **Android Production Sync (`android/`, `com.spark.dating`, SparkLovo)**:
+    - Default production endpoints pointed to `https://sparklovo.com` and `https://ws.sparklovo.com`, HTTPS-only `network_security_config.xml`, and `keystore.properties` release signing support.
+    - Synced `AuthScreen.kt` with email verification confirmation screen, inline resend verification button, forgot-password dialog, and Privacy/Terms/Safety links.
+    - Wired `SparkFirebaseMessagingService.kt` + conditional `google-services` Gradle plugin (auto-activates killed-app FCM pushes as soon as `android/app/google-services.json` is added).
+    - Release runbook in `android/RELEASE_GUIDE.md`; verified unit tests + debug APK (`sparklovo-debug.apk`).
 
 ## Current Stage & Remaining Roadmap
 - **Next Phases**:
-  - **Live Linode Web Launch**: Follow `deploy/LINODE_DEPLOY.md` to provision Ubuntu/Debian Linode, DNS (`@`, `www`, `ws`), Nginx + Certbot SSL, PM2 (`spark-web` + `spark-socket`), Resend domain verification, and live M-Pesa/Paystack credentials.
-  - **Android Release Prep (Resume After Web Launch)**: Point Android release build to the live HTTPS/WSS domains, add Firebase `google-services.json` + `FirebaseMessagingService` wiring, create release signing keystore (`./gradlew bundleRelease`), configure the 7 Google Play Console SKUs (`spark_coins_10`–`spark_coins_416`, `spark_premium_monthly`), and publish to Google Play Internal Testing.
+  - **Android Play Store Release** (follow `android/RELEASE_GUIDE.md`): Drop in Firebase `google-services.json` + server `FCM_*` env vars, generate `sparklovo-release.jks` + `./gradlew bundleRelease`, configure the 7 Google Play Console SKUs + `GOOGLE_PLAY_*` env vars, and submit to Google Play Internal/Closed Testing.

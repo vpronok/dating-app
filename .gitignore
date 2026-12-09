@@ -45,6 +45,10 @@ next-env.d.ts
 
 # Android build outputs & local SDK config
 android/local.properties
+android/keystore.properties
+android/*.jks
+android/*.keystore
+android/app/google-services.json
 android/.gradle/
 android/build/
 android/app/build/

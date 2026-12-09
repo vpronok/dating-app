@@ -1,9 +1,12 @@
 package com.spark.dating.ui.profile
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -216,12 +219,38 @@ fun ProfileScreen(
     }
   }
 
+  fun openCameraWithPermissionGranted() {
+    runCatching {
+      val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+      val file = File(dir, "selfie_${System.currentTimeMillis()}.jpg")
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+      pendingCameraUri = uri
+      selfieCameraLauncher.launch(uri)
+    }.onFailure { err ->
+      feedback = false to (err.message ?: "Could not open camera. Try choosing a selfie from gallery.")
+    }
+  }
+
+  val cameraPermissionLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    if (granted) {
+      openCameraWithPermissionGranted()
+    } else {
+      feedback = false to "Camera permission is required to take a selfie. You can also upload from gallery."
+    }
+  }
+
   fun launchSelfieCamera() {
-    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-    val file = File(dir, "selfie_${System.currentTimeMillis()}.jpg")
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    pendingCameraUri = uri
-    selfieCameraLauncher.launch(uri)
+    val hasPermission = ContextCompat.checkSelfPermission(
+      context,
+      Manifest.permission.CAMERA,
+    ) == PackageManager.PERMISSION_GRANTED
+    if (hasPermission) {
+      openCameraWithPermissionGranted()
+    } else {
+      cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+    }
   }
 
   val primaryPhoto: PhotoDto? = photos.firstOrNull { it.isPrimary && it.status != "REJECTED" }

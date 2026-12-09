@@ -36,6 +36,11 @@ data class DeleteAccountRequest(
 )
 
 @Serializable
+data class EmailOnlyRequest(
+  val email: String,
+)
+
+@Serializable
 data class AuthUserDto(
   val id: String,
   val email: String,
@@ -210,6 +215,43 @@ data class CandidateDto(
 @Serializable
 data class DiscoverResponse(
   val candidates: List<CandidateDto> = emptyList(),
+)
+
+@Serializable
+data class HistoryCandidateDto(
+  val userId: String,
+  val displayName: String,
+  val bio: String? = null,
+  val city: String? = null,
+  val age: Int = 18,
+  val interests: List<String> = emptyList(),
+  val isVerified: Boolean = false,
+  val photos: List<String> = emptyList(),
+  val distanceKm: Int? = null,
+  val swipeType: String = "LIKE", // LIKE, SUPERLIKE, PASS
+  val swipedAt: String = "",
+  val isMatched: Boolean = false,
+  val conversationId: String? = null,
+)
+
+@Serializable
+data class DiscoverHistoryResponse(
+  val items: List<HistoryCandidateDto> = emptyList(),
+)
+
+@Serializable
+data class MessageRequestBody(
+  val targetUserId: String,
+  val content: String,
+)
+
+@Serializable
+data class MessageRequestResponse(
+  val ok: Boolean = false,
+  val matchId: String? = null,
+  val conversationId: String? = null,
+  val error: String? = null,
+  val code: String? = null,
 )
 
 @Serializable

@@ -26,6 +26,7 @@ class AppContainer(context: Context) {
     isLenient = true
     coerceInputValues = true
     explicitNulls = false
+    encodeDefaults = true
   }
 
   val sessionStore = SessionStore(context)

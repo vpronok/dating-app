@@ -98,6 +98,53 @@ object PushNotificationHelper {
     }
   }
 
+  fun showMatchNotification(
+    context: Context,
+    conversationId: String?,
+    title: String,
+    body: String,
+  ) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS,
+      ) == PackageManager.PERMISSION_GRANTED
+      if (!granted) return
+    }
+
+    ensureNotificationChannels(context)
+
+    val intent = Intent(context, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      if (!conversationId.isNullOrBlank()) {
+        putExtra(EXTRA_CONVERSATION_ID, conversationId)
+      }
+    }
+    val reqCode = (conversationId ?: "match_${System.currentTimeMillis()}").hashCode()
+    val pendingIntent = PendingIntent.getActivity(
+      context,
+      reqCode,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    val notification = NotificationCompat.Builder(context, CHANNEL_MATCHES)
+      .setSmallIcon(R.drawable.ic_notification)
+      .setColor(0xFFEC4899.toInt())
+      .setContentTitle(title.ifBlank { "It's a Match on SparkLovo!" })
+      .setContentText(body.ifBlank { "Open SparkLovo to say hello." })
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setAutoCancel(true)
+      .setContentIntent(pendingIntent)
+      .build()
+
+    runCatching {
+      NotificationManagerCompat.from(context).notify(reqCode, notification)
+    }
+  }
+
   fun cancelConversationNotification(context: Context, conversationId: String) {
     runCatching {
       NotificationManagerCompat.from(context).cancel(conversationId.hashCode())

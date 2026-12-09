@@ -2,19 +2,38 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   BadgeCheck,
   Coins,
   Compass,
   Heart,
   MapPin,
+  MessageCircle,
   RefreshCw,
+  Send,
   SlidersHorizontal,
   Sparkles,
   Star,
   X,
   Zap,
 } from "lucide-react"
+
+type HistoryItem = {
+  userId: string
+  displayName: string
+  bio: string | null
+  city: string | null
+  age: number
+  interests: string[]
+  isVerified?: boolean
+  photos: string[]
+  distanceKm: number | null
+  swipeType: "LIKE" | "SUPERLIKE" | "PASS"
+  swipedAt: string
+  isMatched: boolean
+  conversationId: string | null
+}
 
 type Candidate = {
   userId: string
@@ -63,6 +82,18 @@ export default function SwipeDeck({
 }: {
   initialWallet: DiscoverWallet
 }) {
+  const router = useRouter()
+  const [view, setView] = useState<"deck" | "liked" | "passed">("deck")
+  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [msgTarget, setMsgTarget] = useState<{
+    userId: string
+    displayName: string
+  } | null>(null)
+  const [msgDraft, setMsgDraft] = useState("")
+  const [msgBusy, setMsgBusy] = useState(false)
+  const [msgError, setMsgError] = useState("")
+
   const [wallet, setWallet] = useState<DiscoverWallet>(initialWallet)
   const [boostBusy, setBoostBusy] = useState(false)
   const [coinPrompt, setCoinPrompt] = useState<string | null>(null)
@@ -105,6 +136,80 @@ export default function SwipeDeck({
   useEffect(() => {
     load()
   }, [load])
+
+  const loadHistory = useCallback(async (filter: "liked" | "passed") => {
+    setHistoryLoading(true)
+    try {
+      const res = await fetch(`/api/discover/history?filter=${filter}`)
+      if (res.ok) {
+        const data = await res.json()
+        setHistoryItems(data.items ?? [])
+      }
+    } finally {
+      setHistoryLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (view === "liked" || view === "passed") {
+      loadHistory(view)
+    }
+  }, [view, loadHistory])
+
+  async function sendDirectMessage(e: React.FormEvent) {
+    e.preventDefault()
+    if (!msgTarget || !msgDraft.trim() || msgBusy) return
+    setMsgBusy(true)
+    setMsgError("")
+    try {
+      const res = await fetch("/api/message-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetUserId: msgTarget.userId,
+          content: msgDraft.trim(),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 402 || data.code === "INSUFFICIENT_CREDITS") {
+          setMsgTarget(null)
+          setCoinPrompt(data.error ?? "More coins needed to send a message request.")
+        } else {
+          setMsgError(data.error ?? "Could not send message request")
+        }
+        return
+      }
+      setMsgTarget(null)
+      setMsgDraft("")
+      if (data.conversationId) {
+        router.push(`/chat/${data.conversationId}`)
+      }
+    } catch {
+      setMsgError("Network error while sending message")
+    } finally {
+      setMsgBusy(false)
+    }
+  }
+
+  async function likeFromHistory(item: HistoryItem) {
+    const res = await fetch("/api/swipe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ swipeeId: item.userId, type: "LIKE" }),
+    })
+    if (res.ok) {
+      const data = await res.json()
+      setHistoryItems((prev) => prev.filter((x) => x.userId !== item.userId))
+      if (data.match) {
+        setMatchModal({
+          displayName: item.displayName,
+          photo: item.photos[0] ?? null,
+          conversationId: data.conversationId ?? null,
+        })
+      }
+    }
+  }
 
   const current = candidates[index]
   const nextCard = candidates[index + 1]
@@ -267,6 +372,182 @@ export default function SwipeDeck({
     }
   }
 
+  const viewSwitcher = (
+    <div className="mb-4 grid w-full max-w-md grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1">
+      {(
+        [
+          ["deck", "Discover"],
+          ["liked", "Liked"],
+          ["passed", "Passed"],
+        ] as const
+      ).map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => setView(key)}
+          className={`rounded-xl py-2 text-xs font-semibold transition ${
+            view === key
+              ? "bg-white text-pink-600 shadow-xs"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+
+  const messageModal = msgTarget && (
+    <div
+      onClick={() => !msgBusy && setMsgTarget(null)}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+    >
+      <form
+        onSubmit={sendDirectMessage}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
+      >
+        <div className="flex items-center gap-2 text-slate-900">
+          <MessageCircle className="h-5 w-5 text-violet-600" />
+          <h3 className="text-lg font-bold">Message {msgTarget.displayName}</h3>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          Send a direct message request without waiting for a mutual match.
+        </p>
+        <textarea
+          rows={3}
+          maxLength={1000}
+          value={msgDraft}
+          onChange={(e) => setMsgDraft(e.target.value)}
+          placeholder="Say hello and introduce yourself…"
+          className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200"
+          required
+        />
+        {msgError && (
+          <p className="mt-2 text-xs font-medium text-red-600">{msgError}</p>
+        )}
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setMsgTarget(null)}
+            disabled={msgBusy}
+            className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={msgBusy || !msgDraft.trim()}
+            className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:from-pink-600 hover:to-rose-600 disabled:opacity-50"
+          >
+            <Send className="h-3.5 w-3.5" />
+            <span>{msgBusy ? "Sending…" : "Send"}</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+
+  if (view !== "deck") {
+    return (
+      <div className="w-full max-w-md">
+        {viewSwitcher}
+        {historyLoading ? (
+          <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center text-sm text-slate-500">
+            Loading {view} profiles…
+          </div>
+        ) : historyItems.length === 0 ? (
+          <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
+            <h2 className="text-base font-bold text-slate-900">
+              {view === "liked" ? "No liked profiles yet" : "No passed profiles yet"}
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              {view === "liked"
+                ? "People you Like or Super Like appear here so you can send a message request anytime."
+                : "People you passed on appear here in case you change your mind or want to send a message request."}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {historyItems.map((item) => (
+              <div
+                key={item.userId}
+                className="flex items-center gap-3.5 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs"
+              >
+                {item.photos[0] ? (
+                  <img
+                    src={item.photos[0]}
+                    alt={item.displayName}
+                    className="h-16 w-16 shrink-0 rounded-xl object-cover"
+                  />
+                ) : (
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-pink-500 to-rose-500 text-lg font-bold text-white">
+                    {getInitials(item.displayName)}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <span className="truncate font-bold text-slate-900">
+                      {item.displayName}, {item.age}
+                    </span>
+                    {item.isVerified && (
+                      <BadgeCheck className="h-4 w-4 shrink-0 text-sky-500" />
+                    )}
+                  </div>
+                  {(item.city || item.distanceKm != null) && (
+                    <p className="text-xs text-slate-500">
+                      {[item.city, item.distanceKm != null ? `${item.distanceKm} km` : null]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {view === "passed" && (
+                      <button
+                        type="button"
+                        onClick={() => likeFromHistory(item)}
+                        className="inline-flex items-center gap-1 rounded-full border border-pink-300 bg-pink-50 px-3 py-1 text-xs font-semibold text-pink-600 hover:bg-pink-100"
+                      >
+                        <Heart className="h-3 w-3 fill-current" />
+                        Like
+                      </button>
+                    )}
+                    {item.conversationId ? (
+                      <Link
+                        href={`/chat/${item.conversationId}`}
+                        className="inline-flex items-center gap-1 rounded-full bg-pink-500 px-3.5 py-1 text-xs font-semibold text-white hover:bg-pink-600"
+                      >
+                        <MessageCircle className="h-3 w-3" />
+                        Open Chat
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMsgDraft("")
+                          setMsgError("")
+                          setMsgTarget({
+                            userId: item.userId,
+                            displayName: item.displayName,
+                          })
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-3.5 py-1 text-xs font-semibold text-white hover:bg-violet-700"
+                      >
+                        <MessageCircle className="h-3 w-3" />
+                        Message
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {messageModal}
+      </div>
+    )
+  }
+
   if (loading) {
     return (
       <div className="w-full max-w-md animate-pulse space-y-4">
@@ -311,34 +592,38 @@ export default function SwipeDeck({
 
   if (!current) {
     return (
-      <div className="w-full max-w-md rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-pink-50 text-pink-500">
-          <Compass className="h-8 w-8" />
+      <div className="w-full max-w-md">
+        {viewSwitcher}
+        <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-pink-50 text-pink-500">
+            <Compass className="h-8 w-8" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900">
+            You&apos;re all caught up!
+          </h2>
+          <p className="mt-1.5 text-sm text-slate-500">
+            No more profiles match your current filters right now. Try expanding
+            your distance or age range, or check your Liked &amp; Passed tabs.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={load}
+              className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:from-pink-600 hover:to-rose-600"
+            >
+              <RefreshCw className="h-4 w-4" />
+              <span>Refresh deck</span>
+            </button>
+            <Link
+              href="/settings"
+              className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              <span>Adjust filters</span>
+            </Link>
+          </div>
         </div>
-        <h2 className="text-xl font-bold text-slate-900">
-          You&apos;re all caught up!
-        </h2>
-        <p className="mt-1.5 text-sm text-slate-500">
-          No more profiles match your current filters right now. Try expanding
-          your distance or age range, or check back later.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={load}
-            className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:from-pink-600 hover:to-rose-600"
-          >
-            <RefreshCw className="h-4 w-4" />
-            <span>Refresh deck</span>
-          </button>
-          <Link
-            href="/settings"
-            className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            <span>Adjust filters</span>
-          </Link>
-        </div>
+        {messageModal}
       </div>
     )
   }
@@ -355,6 +640,7 @@ export default function SwipeDeck({
 
   return (
     <div className="w-full max-w-md select-none">
+      {viewSwitcher}
       {/* Compact Wallet & Boost Strip */}
       <div className="mb-3 flex items-center justify-between gap-2">
         <Link
@@ -547,16 +833,38 @@ export default function SwipeDeck({
       </div>
 
       {/* Action Buttons */}
-      <div className="mt-6 flex items-center justify-center gap-5">
+      <div className="mt-6 flex items-center justify-center gap-4">
         <button
           type="button"
           onClick={() => commitSwipe("PASS")}
           aria-label="Pass"
           title="Pass (Left Arrow)"
-          className="flex h-15 w-15 items-center justify-center rounded-full border border-slate-200 bg-white text-rose-500 shadow-md transition hover:scale-110 hover:bg-rose-50 active:scale-95"
+          className="flex h-14 w-14 items-center justify-center rounded-full border border-slate-200 bg-white text-rose-500 shadow-md transition hover:scale-110 hover:bg-rose-50 active:scale-95"
         >
           <X className="h-7 w-7 stroke-[2.5]" />
         </button>
+
+        <div className="flex flex-col items-center">
+          <button
+            type="button"
+            onClick={() => {
+              setMsgDraft("")
+              setMsgError("")
+              setMsgTarget({
+                userId: current.userId,
+                displayName: current.displayName,
+              })
+            }}
+            aria-label="Message Request"
+            title="Send a direct message request"
+            className="flex h-13 w-13 items-center justify-center rounded-full border border-violet-200 bg-white text-violet-600 shadow-md transition hover:scale-110 hover:bg-violet-50 active:scale-95"
+          >
+            <MessageCircle className="h-6 w-6" />
+          </button>
+          <span className="mt-1 text-[10px] font-semibold text-slate-400">
+            Message
+          </span>
+        </div>
 
         <div className="flex flex-col items-center">
           <button
@@ -580,7 +888,7 @@ export default function SwipeDeck({
           onClick={() => commitSwipe("LIKE")}
           aria-label="Like"
           title="Like (Right Arrow)"
-          className="flex h-15 w-15 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-500 text-white shadow-lg transition hover:scale-110 hover:from-pink-600 hover:to-rose-600 active:scale-95"
+          className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-500 text-white shadow-lg transition hover:scale-110 hover:from-pink-600 hover:to-rose-600 active:scale-95"
         >
           <Heart className="h-7 w-7 fill-current" />
         </button>
@@ -589,6 +897,8 @@ export default function SwipeDeck({
       <p className="mt-3 hidden text-center text-xs text-slate-400 sm:block">
         Drag card or use arrow keys: Left Pass · Up Super Like · Right Like
       </p>
+
+      {messageModal}
 
       {/* Insufficient Coins Modal */}
       {coinPrompt && (

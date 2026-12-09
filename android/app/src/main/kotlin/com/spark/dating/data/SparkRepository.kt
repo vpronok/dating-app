@@ -77,6 +77,12 @@ class SparkRepository(
     return res
   }
 
+  suspend fun resendVerification(email: String): ApiResult<OkResponse> =
+    safeCall { api.resendVerification(EmailOnlyRequest(email.trim().lowercase())) }
+
+  suspend fun forgotPassword(email: String): ApiResult<OkResponse> =
+    safeCall { api.forgotPassword(EmailOnlyRequest(email.trim().lowercase())) }
+
   suspend fun logout() {
     val session = sessionStore.getSession()
     runCatching {
@@ -119,6 +125,16 @@ class SparkRepository(
     safeCall { api.updatePreferences(pref) }
 
   suspend fun getDiscover(): ApiResult<DiscoverResponse> = safeCall { api.getDiscover() }
+
+  suspend fun getDiscoverHistory(filter: String = "all"): ApiResult<DiscoverHistoryResponse> =
+    safeCall { api.getDiscoverHistory(filter) }
+
+  suspend fun sendMessageRequest(
+    targetUserId: String,
+    content: String,
+  ): ApiResult<MessageRequestResponse> =
+    safeCall { api.sendMessageRequest(MessageRequestBody(targetUserId, content.trim())) }
+
   suspend fun swipe(swipeeId: String, type: String): ApiResult<SwipeResponse> =
     safeCall { api.swipe(SwipeRequest(swipeeId, type)) }
 

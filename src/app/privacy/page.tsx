@@ -54,8 +54,7 @@ export default function PrivacyPage() {
         <h2 className="text-base font-bold text-slate-900">5. Contact</h2>
         <p>
           For privacy questions or data requests, contact our support team at{" "}
-          <span className="font-medium text-slate-900">support@sparklovo.com</span> (update to
-          your live support address).
+          <span className="font-medium text-slate-900">support@sparklovo.com</span>.
         </p>
       </section>
     </LegalPageShell>

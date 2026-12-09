@@ -27,6 +27,12 @@ interface SparkApi {
   @POST("/api/mobile/auth/logout")
   suspend fun logout(@Body body: LogoutRequest): Response<OkResponse>
 
+  @POST("/api/auth/resend-verification")
+  suspend fun resendVerification(@Body body: EmailOnlyRequest): Response<OkResponse>
+
+  @POST("/api/auth/forgot-password")
+  suspend fun forgotPassword(@Body body: EmailOnlyRequest): Response<OkResponse>
+
   @GET("/api/mobile/me")
   suspend fun getMe(): Response<MeResponse>
 
@@ -64,9 +70,19 @@ interface SparkApi {
   @PUT("/api/preferences")
   suspend fun updatePreferences(@Body body: PreferenceDto): Response<PreferenceResponse>
 
-  // Discover, Swiping & Boost
+  // Discover, Swiping, History, Message Requests & Boost
   @GET("/api/discover")
   suspend fun getDiscover(): Response<DiscoverResponse>
+
+  @GET("/api/discover/history")
+  suspend fun getDiscoverHistory(
+    @retrofit2.http.Query("filter") filter: String = "all",
+  ): Response<DiscoverHistoryResponse>
+
+  @POST("/api/message-requests")
+  suspend fun sendMessageRequest(
+    @Body body: MessageRequestBody,
+  ): Response<MessageRequestResponse>
 
   @POST("/api/swipe")
   suspend fun swipe(@Body body: SwipeRequest): Response<SwipeResponse>

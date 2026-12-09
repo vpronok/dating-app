@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -48,7 +49,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.location.LocationServices
@@ -96,10 +97,14 @@ fun SettingsScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
 
-  var minAge by remember(initialPreference) { mutableIntStateOf(initialPreference?.minAge ?: 18) }
-  var maxAge by remember(initialPreference) { mutableIntStateOf(initialPreference?.maxAge ?: 99) }
+  var minAgeText by remember(initialPreference) {
+    mutableStateOf((initialPreference?.minAge ?: 18).toString())
+  }
+  var maxAgeText by remember(initialPreference) {
+    mutableStateOf((initialPreference?.maxAge ?: 99).toString())
+  }
   var distanceKm by remember(initialPreference) {
-    mutableFloatStateOf((initialPreference?.maxDistanceKm ?: 50).toFloat())
+    mutableFloatStateOf((initialPreference?.maxDistanceKm ?: 50).coerceIn(5, 500).toFloat())
   }
   var seeking by remember(initialPreference) {
     mutableStateOf(initialPreference?.seekingGenders ?: emptyList())
@@ -206,18 +211,20 @@ fun SettingsScreen(
 
           Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(
-              value = minAge.toString(),
-              onValueChange = { it.toIntOrNull()?.let { n -> minAge = n.coerceIn(18, 99) } },
-              label = { Text("Min age") },
+              value = minAgeText,
+              onValueChange = { raw -> minAgeText = raw.filter { it.isDigit() }.take(2) },
+              label = { Text("Min age (18-99)") },
               singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier.weight(1f),
             )
             OutlinedTextField(
-              value = maxAge.toString(),
-              onValueChange = { it.toIntOrNull()?.let { n -> maxAge = n.coerceIn(18, 99) } },
-              label = { Text("Max age") },
+              value = maxAgeText,
+              onValueChange = { raw -> maxAgeText = raw.filter { it.isDigit() }.take(2) },
+              label = { Text("Max age (18-99)") },
               singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier.weight(1f),
             )
@@ -269,17 +276,28 @@ fun SettingsScreen(
 
           Button(
             onClick = {
-              if (minAge > maxAge) {
+              val parsedMin = minAgeText.toIntOrNull()
+              val parsedMax = maxAgeText.toIntOrNull()
+              if (parsedMin == null || parsedMin !in 18..99) {
+                feedback = false to "Min age must be between 18 and 99."
+                return@Button
+              }
+              if (parsedMax == null || parsedMax !in 18..99) {
+                feedback = false to "Max age must be between 18 and 99."
+                return@Button
+              }
+              if (parsedMin > parsedMax) {
                 feedback = false to "Min age cannot exceed max age."
                 return@Button
               }
               busy = true
+              feedback = null
               scope.launch {
                 val res = repository.updatePreferences(
                   PreferenceDto(
-                    minAge = minAge,
-                    maxAge = maxAge,
-                    maxDistanceKm = distanceKm.roundToInt(),
+                    minAge = parsedMin,
+                    maxAge = parsedMax,
+                    maxDistanceKm = distanceKm.roundToInt().coerceIn(1, 500),
                     seekingGenders = seeking,
                   )
                 )
