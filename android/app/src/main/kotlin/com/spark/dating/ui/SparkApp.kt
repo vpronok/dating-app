@@ -211,6 +211,27 @@ fun SparkApp(container: AppContainer) {
   val currentUserId = me?.user?.id ?: sessionState?.userId.orEmpty()
   val wallet = me?.wallet ?: WalletSummaryDto()
 
+  // Mandatory onboarding gate: newly verified users must fill out their profile
+  // before accessing Discover, Matches, Chat, Wallet, or Settings.
+  if (me != null && me?.profile == null) {
+    ProfileScreen(
+      repository = repository,
+      initialProfile = null,
+      initialVerification = me?.latestVerification,
+      isOnboarding = true,
+      onProfileUpdated = { refreshMe() },
+      onOpenSettings = {},
+      onSignOut = {
+        scope.launch {
+          repository.logout()
+          me = null
+          overlay = ActiveOverlay.None
+        }
+      },
+    )
+    return
+  }
+
   // Full-screen overlay routes (Chat / Settings)
   when (val active = overlay) {
     is ActiveOverlay.Chat -> {

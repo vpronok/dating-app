@@ -26,17 +26,23 @@ const NAV_ITEMS = [
 
 export default function AppNav({
   isAdmin = false,
+  onboarding = false,
   className = "",
 }: {
   isAdmin?: boolean
+  onboarding?: boolean
   className?: string
 }) {
   const pathname = usePathname()
   const { unreadTotal } = useSocket()
 
-  const items = isAdmin
-    ? [...NAV_ITEMS, { href: "/admin", label: "Admin", icon: Shield }]
-    : NAV_ITEMS
+  const items = onboarding
+    ? isAdmin
+      ? [{ href: "/admin", label: "Admin", icon: Shield }]
+      : []
+    : isAdmin
+      ? [...NAV_ITEMS, { href: "/admin", label: "Admin", icon: Shield }]
+      : NAV_ITEMS
 
   async function handleSignOut() {
     disconnectSocket()
@@ -49,7 +55,7 @@ export default function AppNav({
     >
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-4">
         <Link
-          href="/discover"
+          href={onboarding ? "/profile" : "/discover"}
           className="flex shrink-0 items-center gap-2 text-base font-bold tracking-tight text-slate-900"
         >
           <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-pink-500 to-rose-500 text-white shadow-xs">

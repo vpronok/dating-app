@@ -4,12 +4,14 @@ import { redirect } from "next/navigation"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 import { getAppSettings } from "@/lib/app-settings"
+import { requireProfileOrRedirect } from "@/lib/require-profile"
 import AppNav from "@/components/app-nav"
 import SwipeDeck from "./swipe-deck"
 
 export default async function DiscoverPage() {
   const session = await auth()
   if (!session?.user?.id) redirect("/login")
+  await requireProfileOrRedirect(session.user.id)
   const isAdmin = (session.user as { role?: string }).role === "ADMIN"
 
   const [user, settings] = await Promise.all([

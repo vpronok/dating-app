@@ -5,6 +5,7 @@ import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 import { getAppSettings } from "@/lib/app-settings"
 import { hasPaidContactAccess, redactContactInfo } from "@/lib/contact-filter"
+import { requireProfileOrRedirect } from "@/lib/require-profile"
 import AppNav from "@/components/app-nav"
 import ChatSidebar, { type SidebarConversation } from "./chat-sidebar"
 import ChatHeader from "./chat-header"
@@ -18,6 +19,7 @@ export default async function ChatPage({
   const session = await auth()
   if (!session?.user?.id) redirect("/login")
   const meId = session.user.id
+  await requireProfileOrRedirect(meId)
   const { conversationId } = await params
 
   const [convo, allMatches, blockRows, meUser, appSettings] = await Promise.all([

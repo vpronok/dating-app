@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
@@ -118,8 +121,10 @@ fun ProfileScreen(
   repository: SparkRepository,
   initialProfile: ProfileDto?,
   initialVerification: VerificationDto?,
+  isOnboarding: Boolean = false,
   onProfileUpdated: () -> Unit,
   onOpenSettings: () -> Unit,
+  onSignOut: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -260,14 +265,28 @@ fun ProfileScreen(
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .background(SparkBg),
+      .background(SparkBg)
+      .then(if (isOnboarding) Modifier.navigationBarsPadding().imePadding() else Modifier),
   ) {
     TopAppBar(
-      title = { Text("Your Profile", fontWeight = FontWeight.Bold) },
+      title = {
+        Text(
+          if (isOnboarding) "Complete Your Profile" else "Your Profile",
+          fontWeight = FontWeight.Bold,
+        )
+      },
       colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
       actions = {
-        IconButton(onClick = onOpenSettings) {
-          Icon(Icons.Filled.Settings, contentDescription = "Settings")
+        if (isOnboarding) {
+          if (onSignOut != null) {
+            IconButton(onClick = onSignOut) {
+              Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign out")
+            }
+          }
+        } else {
+          IconButton(onClick = onOpenSettings) {
+            Icon(Icons.Filled.Settings, contentDescription = "Settings")
+          }
         }
       },
     )
@@ -279,6 +298,39 @@ fun ProfileScreen(
         .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+      if (isOnboarding) {
+        Surface(
+          color = SparkPinkSoft,
+          shape = RoundedCornerShape(18.dp),
+          border = BorderStroke(1.dp, SparkPink.copy(alpha = 0.35f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+              text = "WELCOME TO SPARKLOVO",
+              style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                color = SparkPink,
+              ),
+            )
+            Text(
+              text = "Fill in your profile to get started",
+              style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                color = SparkSlate900,
+              ),
+            )
+            Text(
+              text = "Enter your name, date of birth, gender, city, and a short bio below, then tap Save Profile to unlock Discover, Matches, and Chat.",
+              style = MaterialTheme.typography.bodySmall.copy(color = SparkSlate500),
+            )
+          }
+        }
+      }
+
       if (feedback != null) {
         val (ok, msg) = feedback!!
         Surface(

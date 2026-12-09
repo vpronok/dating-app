@@ -7,6 +7,7 @@ import { getAppSettings } from "@/lib/app-settings"
 import { isSandboxPaymentsEnabled } from "@/lib/monetization"
 import { isMpesaConfigured } from "@/lib/payments/mpesa"
 import { isPaystackConfigured } from "@/lib/payments/paystack"
+import { requireProfileOrRedirect } from "@/lib/require-profile"
 import AppNav from "@/components/app-nav"
 import WalletClient from "./wallet-client"
 
@@ -18,6 +19,7 @@ export default async function WalletPage({
   const session = await auth()
   if (!session?.user?.id) redirect("/login")
   const userId = session.user.id
+  await requireProfileOrRedirect(userId)
   const isAdmin = (session.user as { role?: string }).role === "ADMIN"
   const { payment: paymentReturn } = await searchParams
 

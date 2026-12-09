@@ -6,6 +6,7 @@ import { BadgeCheck, Camera, ChevronRight } from "lucide-react"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 import { hasPaidContactAccess, redactContactInfo } from "@/lib/contact-filter"
+import { requireProfileOrRedirect } from "@/lib/require-profile"
 import AppNav from "@/components/app-nav"
 import MatchUnreadBadge from "./match-unread-badge"
 import MatchPresenceDot from "./match-presence-dot"
@@ -25,6 +26,7 @@ export default async function MatchesPage() {
   const session = await auth()
   if (!session?.user?.id) redirect("/login")
   const meId = session.user.id
+  await requireProfileOrRedirect(meId)
   const isAdmin = (session.user as { role?: string }).role === "ADMIN"
 
   const [matches, meUser] = await Promise.all([

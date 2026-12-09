@@ -3,12 +3,14 @@ export const instant = false
 import { redirect } from "next/navigation"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
+import { requireProfileOrRedirect } from "@/lib/require-profile"
 import AppNav from "@/components/app-nav"
 import SettingsForm from "./settings-form"
 
 export default async function SettingsPage() {
   const session = await auth()
   if (!session?.user?.id) redirect("/login")
+  await requireProfileOrRedirect(session.user.id)
   const isAdmin = (session.user as { role?: string }).role === "ADMIN"
 
   const [pref, profile] = await Promise.all([
