@@ -113,6 +113,7 @@ export function CallProvider({
   const [remoteHasVideo, setRemoteHasVideo] = useState(false)
   const [elapsedSec, setElapsedSec] = useState(0)
   const [lowBalanceWarning, setLowBalanceWarning] = useState<string | null>(null)
+  const [mediaWarning, setMediaWarning] = useState<string | null>(null)
   const [noticeModal, setNoticeModal] = useState<{
     title: string
     body: string
@@ -145,7 +146,32 @@ export function CallProvider({
     setMicMuted(false)
     setShowQualityMenu(false)
     setLowBalanceWarning(null)
+    setMediaWarning(null)
     setElapsedSec(0)
+  }, [])
+
+  const primeMediaPermission = useCallback(async (wantVideo: boolean) => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: wantVideo,
+      })
+      stream.getTracks().forEach((t) => t.stop())
+      setMediaWarning(null)
+    } catch {
+      if (wantVideo) {
+        try {
+          const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true })
+          audioOnly.getTracks().forEach((t) => t.stop())
+          setMediaWarning("Camera unavailable or blocked — continuing with audio.")
+        } catch {
+          // Handled gracefully when connecting to LiveKit
+        }
+      }
+    }
   }, [])
 
   // Elapsed timer while CONNECTED
@@ -256,8 +282,20 @@ export function CallProvider({
 
         await room.connect(data.url, data.token)
         await room.startAudio().catch(() => {})
-        await room.localParticipant.setMicrophoneEnabled(true)
-        setMicMuted(false)
+        try {
+          await room.localParticipant.setMicrophoneEnabled(true)
+          setMicMuted(false)
+          setMediaWarning(null)
+        } catch (micErr) {
+          console.warn("Microphone enable failed:", micErr)
+          setMicMuted(true)
+          const rawMicMsg = micErr instanceof Error ? micErr.message : ""
+          setMediaWarning(
+            /permission|notallowed|denied/i.test(rawMicMsg)
+              ? "Microphone blocked by browser or OS. Allow mic in the address bar (lock/settings icon) and tap Unmute."
+              : "No working microphone found. You can still listen — connect a mic and tap Unmute."
+          )
+        }
 
         const shouldEnableCam = wantVideo && initialQuality !== "AUDIO_ONLY"
         await applyVideoQuality(room, initialQuality, shouldEnableCam)
@@ -420,6 +458,9 @@ export function CallProvider({
       }
       if (activeCallRef.current) return
 
+      // Trigger browser mic/camera permission prompt directly inside the user click gesture
+      await primeMediaPermission(input.mode === "VIDEO")
+
       let settled = false
       const timer = setTimeout(() => {
         if (settled) return
@@ -475,14 +516,17 @@ export function CallProvider({
         }
       )
     },
-    [socket]
+    [primeMediaPermission, socket]
   )
 
   const acceptIncoming = useCallback(
-    (withVideo: boolean) => {
+    async (withVideo: boolean) => {
       if (!incoming || !socket) return
       const inc = incoming
       setIncoming(null)
+
+      // Trigger browser mic/camera permission prompt directly inside the click gesture
+      await primeMediaPermission(withVideo)
 
       socket.emit(
         "call:accept",
@@ -515,7 +559,7 @@ export function CallProvider({
         }
       )
     },
-    [connectLiveKit, incoming, socket]
+    [connectLiveKit, incoming, primeMediaPermission, socket]
   )
 
   const declineIncoming = useCallback(() => {
@@ -573,8 +617,16 @@ export function CallProvider({
     const r = roomRef.current
     if (!r) return
     const nextMuted = !micMuted
-    await r.localParticipant.setMicrophoneEnabled(!nextMuted).catch(() => {})
-    setMicMuted(nextMuted)
+    try {
+      await r.localParticipant.setMicrophoneEnabled(!nextMuted)
+      setMicMuted(nextMuted)
+      if (!nextMuted) setMediaWarning(null)
+    } catch {
+      setMicMuted(true)
+      setMediaWarning(
+        "Microphone is still blocked. Allow mic access in your browser's address bar and OS privacy settings."
+      )
+    }
   }, [micMuted])
 
   const toggleCam = useCallback(async () => {
@@ -771,6 +823,12 @@ export function CallProvider({
             <div className="mx-auto mt-1 inline-flex items-center gap-2 rounded-full bg-amber-500/90 px-4 py-1.5 text-xs font-semibold text-slate-950 shadow">
               <AlertTriangle className="h-3.5 w-3.5" />
               <span>{lowBalanceWarning}</span>
+            </div>
+          )}
+
+          {mediaWarning && (
+            <div className="mx-auto mt-2 max-w-md rounded-2xl bg-rose-500/90 px-4 py-2 text-center text-xs font-medium text-white shadow">
+              {mediaWarning}
             </div>
           )}
 
