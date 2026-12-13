@@ -255,6 +255,7 @@ export function CallProvider({
         })
 
         await room.connect(data.url, data.token)
+        await room.startAudio().catch(() => {})
         await room.localParticipant.setMicrophoneEnabled(true)
         setMicMuted(false)
 
@@ -291,12 +292,17 @@ export function CallProvider({
         socket?.emit("call:end", { callId: call.callId, reason: "ERROR" })
         cleanupRoom()
         setActiveCall(null)
+        const rawMsg = err instanceof Error ? err.message : ""
+        const isPermErr =
+          /permission|notallowed|denied/i.test(rawMsg) ||
+          (err instanceof DOMException && err.name === "NotAllowedError")
         setNoticeModal({
-          title: "Call connection failed",
-          body:
-            err instanceof Error
-              ? err.message
-              : "Please allow camera/microphone permissions and check your connection.",
+          title: isPermErr
+            ? "Microphone or camera permission blocked"
+            : "Call connection failed",
+          body: isPermErr
+            ? "Please allow microphone (and camera for video) access in your browser's site permissions, then try calling again."
+            : rawMsg || "Please allow camera/microphone permissions and check your connection.",
         })
       }
     },
