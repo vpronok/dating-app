@@ -11,6 +11,7 @@ const schema = z.object({
   superLikeCoinCost: z.number().int().min(0).max(500).optional(),
   boostCoinCost: z.number().int().min(0).max(1000).optional(),
   boostDurationMinutes: z.number().int().min(5).max(1440).optional(),
+  callCoinsPerMinute: z.number().int().min(0).max(500).optional(),
   premiumMonthlyPriceUsd: z.number().min(0.5).max(500).optional(),
   usdToKesRate: z.number().min(1).max(1000).optional(),
 })

@@ -126,6 +126,10 @@ interface SparkApi {
     @Body body: GooglePlayVerifyRequest,
   ): Response<GooglePlayVerifyResponse>
 
+  // Voice & Video Calls (LiveKit)
+  @POST("/api/calls/token")
+  suspend fun getCallToken(@Body body: CallTokenRequest): Response<CallTokenResponse>
+
   // FCM Device Tokens
   @POST("/api/devices/register")
   suspend fun registerDevice(@Body body: DeviceTokenRequest): Response<OkResponse>

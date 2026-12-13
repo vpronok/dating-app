@@ -2,14 +2,16 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { LocateFixed, MapPin } from "lucide-react"
+import { LocateFixed, MapPin, Video } from "lucide-react"
 import { GENDER_OPTIONS } from "@/lib/genders"
+import { VIDEO_CALL_QUALITY_OPTIONS, type VideoCallQuality } from "@/lib/livekit"
 
 type Pref = {
   minAge: number
   maxAge: number
   maxDistanceKm: number
   seekingGenders: string[]
+  videoCallQuality?: string
 } | null
 
 type Loc = {
@@ -34,6 +36,9 @@ export default function SettingsForm({
   )
   const [seeking, setSeeking] = useState<string[]>(
     initialPref?.seekingGenders ?? []
+  )
+  const [videoCallQuality, setVideoCallQuality] = useState<VideoCallQuality>(
+    (initialPref?.videoCallQuality as VideoCallQuality) || "DATA_SAVER"
   )
   const [city, setCity] = useState(initialLocation?.city ?? "")
   const [lat, setLat] = useState<number | null>(
@@ -79,6 +84,7 @@ export default function SettingsForm({
         maxAge: Number(maxAge),
         maxDistanceKm: Number(maxDistanceKm),
         seekingGenders: seeking,
+        videoCallQuality,
       }),
     })
     const data = await res.json()
@@ -264,6 +270,40 @@ export default function SettingsForm({
           </div>
           <p className="mt-2 text-xs text-slate-500">
             Leave all unselected to see everyone.
+          </p>
+        </div>
+
+        <div className="border-t border-slate-100 pt-4">
+          <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-slate-700">
+            <Video className="h-4 w-4 text-pink-500" />
+            <span>Voice &amp; Video Call Quality</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {VIDEO_CALL_QUALITY_OPTIONS.map((opt) => {
+              const active = videoCallQuality === opt.value
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setVideoCallQuality(opt.value)}
+                  className={`rounded-xl border p-3 text-left transition ${
+                    active
+                      ? "border-pink-500 bg-pink-50 ring-1 ring-pink-500"
+                      : "border-slate-200 bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="text-xs font-semibold text-slate-900">
+                    {opt.label}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">
+                    {opt.description}
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Calls are never recorded. You can also adjust video quality anytime during a call.
           </p>
         </div>
 

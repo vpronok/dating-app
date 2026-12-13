@@ -47,6 +47,58 @@ data class SendMessageResult(
   val code: String? = null,
 )
 
+data class IncomingCallEvent(
+  val callId: String,
+  val conversationId: String,
+  val roomName: String,
+  val mode: String, // "AUDIO" | "VIDEO"
+  val coinsPerMinute: Int,
+  val callerId: String,
+  val callerName: String,
+  val callerPhoto: String?,
+  val callerVerified: Boolean,
+)
+
+data class CallAcceptedEvent(
+  val callId: String,
+  val conversationId: String,
+  val roomName: String,
+  val mode: String,
+  val coinsPerMinute: Int,
+  val callerIsPremium: Boolean,
+)
+
+data class CallBillingEvent(
+  val callId: String,
+  val coinBalance: Int?,
+  val minutesBilled: Int,
+  val coinsPerMinute: Int,
+  val isPremium: Boolean,
+)
+
+data class CallLowBalanceEvent(
+  val callId: String,
+  val message: String,
+)
+
+data class CallEndedEvent(
+  val callId: String,
+  val conversationId: String,
+  val reason: String,
+  val durationSeconds: Int,
+)
+
+data class CallInviteResult(
+  val ok: Boolean,
+  val callId: String? = null,
+  val roomName: String? = null,
+  val coinsPerMinute: Int = 10,
+  val isPremium: Boolean = false,
+  val coinBalance: Int? = null,
+  val error: String? = null,
+  val code: String? = null,
+)
+
 class SocketManager(
   private val context: Context,
   private val api: SparkApi,
@@ -78,6 +130,21 @@ class SocketManager(
 
   private val _readReceiptEvents = MutableSharedFlow<ReadReceiptEvent>(extraBufferCapacity = 32)
   val readReceiptEvents: SharedFlow<ReadReceiptEvent> = _readReceiptEvents.asSharedFlow()
+
+  private val _incomingCalls = MutableSharedFlow<IncomingCallEvent>(extraBufferCapacity = 8)
+  val incomingCalls: SharedFlow<IncomingCallEvent> = _incomingCalls.asSharedFlow()
+
+  private val _callAccepted = MutableSharedFlow<CallAcceptedEvent>(extraBufferCapacity = 8)
+  val callAccepted: SharedFlow<CallAcceptedEvent> = _callAccepted.asSharedFlow()
+
+  private val _callBilling = MutableSharedFlow<CallBillingEvent>(extraBufferCapacity = 16)
+  val callBilling: SharedFlow<CallBillingEvent> = _callBilling.asSharedFlow()
+
+  private val _callLowBalance = MutableSharedFlow<CallLowBalanceEvent>(extraBufferCapacity = 8)
+  val callLowBalance: SharedFlow<CallLowBalanceEvent> = _callLowBalance.asSharedFlow()
+
+  private val _callEnded = MutableSharedFlow<CallEndedEvent>(extraBufferCapacity = 8)
+  val callEnded: SharedFlow<CallEndedEvent> = _callEnded.asSharedFlow()
 
   fun setActiveConversation(conversationId: String?) {
     activeConversationId = conversationId
@@ -203,6 +270,95 @@ class SocketManager(
       }
     }
 
+    instance.on("call:incoming") { args ->
+      val obj = args.firstOrNull() as? JSONObject ?: return@on
+      val callId = obj.optString("callId")
+      val convoId = obj.optString("conversationId")
+      val roomName = obj.optString("roomName")
+      if (callId.isBlank() || convoId.isBlank() || roomName.isBlank()) return@on
+      val mode = obj.optString("mode", "VIDEO")
+      val callerObj = obj.optJSONObject("caller")
+      val callerName = callerObj?.optString("displayName").takeIf { !it.isNullOrBlank() } ?: "SparkLovo Member"
+      val evt = IncomingCallEvent(
+        callId = callId,
+        conversationId = convoId,
+        roomName = roomName,
+        mode = mode,
+        coinsPerMinute = obj.optInt("coinsPerMinute", 10),
+        callerId = callerObj?.optString("id").orEmpty(),
+        callerName = callerName,
+        callerPhoto = callerObj?.optString("photo")?.takeIf { it.isNotBlank() && it != "null" },
+        callerVerified = callerObj?.optBoolean("isVerified", false) ?: false,
+      )
+      _incomingCalls.tryEmit(evt)
+      if (!appInForeground) {
+        PushNotificationHelper.showIncomingCallNotification(
+          context = context,
+          conversationId = convoId,
+          callerName = callerName,
+          mode = mode,
+        )
+      }
+    }
+
+    instance.on("call:accepted") { args ->
+      val obj = args.firstOrNull() as? JSONObject ?: return@on
+      val callId = obj.optString("callId")
+      if (callId.isBlank()) return@on
+      _callAccepted.tryEmit(
+        CallAcceptedEvent(
+          callId = callId,
+          conversationId = obj.optString("conversationId"),
+          roomName = obj.optString("roomName"),
+          mode = obj.optString("mode", "VIDEO"),
+          coinsPerMinute = obj.optInt("coinsPerMinute", 10),
+          callerIsPremium = obj.optBoolean("callerIsPremium", false),
+        )
+      )
+    }
+
+    instance.on("call:billing") { args ->
+      val obj = args.firstOrNull() as? JSONObject ?: return@on
+      val callId = obj.optString("callId")
+      if (callId.isBlank()) return@on
+      val bal = if (obj.has("coinBalance") && !obj.isNull("coinBalance")) obj.optInt("coinBalance") else null
+      _callBilling.tryEmit(
+        CallBillingEvent(
+          callId = callId,
+          coinBalance = bal,
+          minutesBilled = obj.optInt("minutesBilled", 0),
+          coinsPerMinute = obj.optInt("coinsPerMinute", 10),
+          isPremium = obj.optBoolean("isPremium", false),
+        )
+      )
+    }
+
+    instance.on("call:low-balance") { args ->
+      val obj = args.firstOrNull() as? JSONObject ?: return@on
+      val callId = obj.optString("callId")
+      if (callId.isBlank()) return@on
+      _callLowBalance.tryEmit(
+        CallLowBalanceEvent(
+          callId = callId,
+          message = obj.optString("message", "Low balance: less than 1 minute remaining."),
+        )
+      )
+    }
+
+    instance.on("call:ended") { args ->
+      val obj = args.firstOrNull() as? JSONObject ?: return@on
+      val callId = obj.optString("callId")
+      if (callId.isBlank()) return@on
+      _callEnded.tryEmit(
+        CallEndedEvent(
+          callId = callId,
+          conversationId = obj.optString("conversationId"),
+          reason = obj.optString("reason", "ENDED"),
+          durationSeconds = obj.optInt("durationSeconds", 0),
+        )
+      )
+    }
+
     socket = instance
     instance.connect()
   }
@@ -306,6 +462,62 @@ class SocketManager(
         }
       })
     }
+  }
+
+  suspend fun inviteCall(conversationId: String, mode: String): CallInviteResult {
+    val s = socket ?: return CallInviteResult(ok = false, error = "Connecting to real-time server…")
+    val payload = JSONObject()
+      .put("conversationId", conversationId)
+      .put("mode", mode)
+    return suspendCancellableCoroutine { cont ->
+      s.emit("call:invite", payload, Ack { ackArgs ->
+        val obj = ackArgs.firstOrNull() as? JSONObject
+        if (obj == null) {
+          if (cont.isActive) cont.resume(CallInviteResult(ok = false, error = "No server reply"))
+          return@Ack
+        }
+        val bal = if (obj.has("coinBalance") && !obj.isNull("coinBalance")) obj.optInt("coinBalance") else null
+        if (cont.isActive) {
+          cont.resume(
+            CallInviteResult(
+              ok = obj.optBoolean("ok", false),
+              callId = obj.optString("callId").takeIf { it.isNotBlank() && it != "null" },
+              roomName = obj.optString("roomName").takeIf { it.isNotBlank() && it != "null" },
+              coinsPerMinute = obj.optInt("coinsPerMinute", 10),
+              isPremium = obj.optBoolean("isPremium", false),
+              coinBalance = bal,
+              error = obj.optString("error").takeIf { it.isNotBlank() && it != "null" },
+              code = obj.optString("code").takeIf { it.isNotBlank() && it != "null" },
+            )
+          )
+        }
+      })
+    }
+  }
+
+  suspend fun acceptCall(callId: String): Pair<Boolean, String?> {
+    val s = socket ?: return false to "Connecting to server…"
+    val payload = JSONObject().put("callId", callId)
+    return suspendCancellableCoroutine { cont ->
+      s.emit("call:accept", payload, Ack { ackArgs ->
+        val obj = ackArgs.firstOrNull() as? JSONObject
+        val ok = obj?.optBoolean("ok", false) ?: false
+        val err = obj?.optString("error")?.takeIf { it.isNotBlank() && it != "null" }
+        if (cont.isActive) cont.resume(ok to err)
+      })
+    }
+  }
+
+  fun declineCall(callId: String) {
+    socket?.emit("call:decline", JSONObject().put("callId", callId))
+  }
+
+  fun cancelCall(callId: String) {
+    socket?.emit("call:cancel", JSONObject().put("callId", callId))
+  }
+
+  fun endCall(callId: String, reason: String = "ENDED") {
+    socket?.emit("call:end", JSONObject().put("callId", callId).put("reason", reason))
   }
 
   private fun parseMessage(obj: JSONObject): ChatMessageDto? {

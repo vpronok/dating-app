@@ -126,6 +126,7 @@ data class PreferenceDto(
   val maxAge: Int = 99,
   val maxDistanceKm: Int = 50,
   val seekingGenders: List<String> = emptyList(),
+  val videoCallQuality: String = "DATA_SAVER",
 )
 
 @Serializable
@@ -146,6 +147,7 @@ data class PricingDto(
   val superLikeCoinCost: Int = 3,
   val boostCoinCost: Int = 10,
   val boostDurationMinutes: Int = 30,
+  val callCoinsPerMinute: Int = 10,
   val premiumMonthlyPriceUsd: Double = 9.99,
   val usdToKesRate: Double = 130.0,
 )
@@ -398,6 +400,27 @@ data class GooglePlayVerifyResponse(
   val coinBalance: Int = 0,
   val premiumUntil: String? = null,
   val error: String? = null,
+)
+
+// ---- Voice & Video Calls (LiveKit, No Recording) ----
+@Serializable
+data class CallTokenRequest(
+  val conversationId: String,
+  val roomName: String,
+  val mode: String = "VIDEO",
+  val role: String = "CALLER",
+)
+
+@Serializable
+data class CallTokenResponse(
+  val url: String,
+  val token: String,
+  val roomName: String,
+  val callCoinsPerMinute: Int = 10,
+  val isPremium: Boolean = false,
+  val coinBalance: Int = 0,
+  val videoCallQuality: String = "DATA_SAVER",
+  val recorded: Boolean = false,
 )
 
 // ---- Devices (FCM) ----

@@ -38,6 +38,14 @@ class SparkFirebaseMessagingService : FirebaseMessagingService() {
     val body = remoteMessage.notification?.body ?: data["body"].orEmpty()
 
     when (type) {
+      "INCOMING_CALL" -> {
+        PushNotificationHelper.showIncomingCallNotification(
+          context = applicationContext,
+          conversationId = convoId,
+          callerName = data["callerName"] ?: title.ifBlank { "Someone" },
+          mode = data["mode"] ?: "VIDEO",
+        )
+      }
       "NEW_MATCH" -> {
         PushNotificationHelper.showMatchNotification(
           context = applicationContext,

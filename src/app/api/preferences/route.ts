@@ -8,6 +8,9 @@ const schema = z.object({
   maxAge: z.number().int().min(18).max(99),
   maxDistanceKm: z.number().int().min(1).max(500),
   seekingGenders: z.array(z.string()).default([]),
+  videoCallQuality: z
+    .enum(["DATA_SAVER", "STANDARD", "HD", "AUDIO_ONLY"])
+    .optional(),
 })
 
 export async function GET(req: Request) {
@@ -42,6 +45,7 @@ export async function PUT(req: Request) {
       maxAge: d.maxAge,
       maxDistanceKm: d.maxDistanceKm,
       seekingGenders: d.seekingGenders,
+      ...(d.videoCallQuality ? { videoCallQuality: d.videoCallQuality } : {}),
     },
     create: {
       userId: authUser.id,
@@ -49,6 +53,7 @@ export async function PUT(req: Request) {
       maxAge: d.maxAge,
       maxDistanceKm: d.maxDistanceKm,
       seekingGenders: d.seekingGenders,
+      videoCallQuality: d.videoCallQuality ?? "DATA_SAVER",
     },
   })
   return NextResponse.json({ preference: pref })

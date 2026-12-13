@@ -80,7 +80,19 @@ trigger: always_on
     - Synced `AuthScreen.kt` with email verification confirmation screen, inline resend verification button, forgot-password dialog, and Privacy/Terms/Safety links.
     - Wired `SparkFirebaseMessagingService.kt` + conditional `google-services` Gradle plugin (auto-activates killed-app FCM pushes as soon as `android/app/google-services.json` is added).
     - Release runbook in `android/RELEASE_GUIDE.md`; verified unit tests + debug APK (`sparklovo-debug.apk`).
+13. **Onboarding Gate, Swipe History & Message Requests (Web + Android)**:
+    - Mandatory profile-completion onboarding gate after signup & email verification (`src/lib/require-profile.ts`, Web routes/nav + Android `SparkApp.kt`/`ProfileScreen.kt`).
+    - Revisit Liked / Passed profiles + direct Message Requests without waiting for a mutual match (`/api/discover/history`, `/api/message-requests`, Web + Android Discover tabs & modal).
+    - Real-device Android fixes: runtime `CAMERA` permission before selfie capture, `SystemBarStyle.light` for visible status-bar icons, and `encodeDefaults = true` + clean numeric inputs in Settings.
+14. **Phase 5 — Voice & Video Calling (LiveKit, Web + Android)**:
+    - `add_voice_video_calls` migration (`Preference.videoCallQuality` defaulting to `"DATA_SAVER"`, `AppSetting.callCoinsPerMinute` defaulting to `10`, and `CoinTransactionType.CALL_SPEND`).
+    - **Zero-recording architecture**: `src/lib/livekit.ts` mints LiveKit JWTs with `roomRecord: false` (zero recording/egress code anywhere), disclosed in `/privacy` (Section 3) and in-call `Not recorded` badges.
+    - **Google Play compliance**: Explicit Accept/Decline consent (40s timeout, never auto-answer), runtime-only `CAMERA`/`RECORD_AUDIO` permissions requested only when placing/answering calls, `FLAG_KEEP_SCREEN_ON`, and 1-tap in-call **Report & Block**.
+    - **Data-friendly defaults**: `DATA_SAVER` (360p @ 20fps, 300kbps) default with user-selectable `STANDARD` (480p), `HD` (720p), and `AUDIO_ONLY` options in Settings (Web & Android) and live mid-call.
+    - **Monetization**: Free for Premium users; standard callers billed per minute atomically in `socket-server/index.js` (`SELECT ... FOR UPDATE` + `CALL_SPEND` ledger, low-balance warning, auto-disconnect at 0 coins; callee answers free). Price (`callCoinsPerMinute`) editable in `/admin/monetization`, plus LiveKit `.env` status card.
+    - **Web & Android UI**: `src/components/call-manager.tsx` (`livekit-client`) mounted in `SocketProvider` + Voice/Video buttons in `ChatHeader`; native Android `CallScreen.kt` (`io.livekit:livekit-android:2.13.0` + JitPack) mounted globally in `SparkApp.kt` + Voice/Video buttons in `ChatScreen.kt` + `spark_calls` incoming-call FCM channel.
 
 ## Current Stage & Remaining Roadmap
 - **Next Phases**:
+  - **Configure LiveKit in Production** (`/var/www/spark/.env`): Add `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` (from LiveKit Cloud or self-hosted LiveKit), push latest code, and run `bash deploy/deploy-update.sh` (runs `prisma migrate deploy`).
   - **Android Play Store Release** (follow `android/RELEASE_GUIDE.md`): Drop in Firebase `google-services.json` + server `FCM_*` env vars, generate `sparklovo-release.jks` + `./gradlew bundleRelease`, configure the 7 Google Play Console SKUs + `GOOGLE_PLAY_*` env vars, and submit to Google Play Internal/Closed Testing.

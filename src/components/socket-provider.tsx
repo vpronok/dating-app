@@ -12,6 +12,7 @@ import {
 import { usePathname } from "next/navigation"
 import type { Socket } from "socket.io-client"
 import { getSocket } from "@/lib/socket"
+import { CallProvider } from "@/components/call-manager"
 
 type SocketContextValue = {
   socket: Socket | null
@@ -214,7 +215,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   )
 
   return (
-    <SocketContext.Provider value={value}>{children}</SocketContext.Provider>
+    <SocketContext.Provider value={value}>
+      <CallProvider socket={socket}>{children}</CallProvider>
+    </SocketContext.Provider>
   )
 }
 

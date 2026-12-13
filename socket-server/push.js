@@ -124,3 +124,74 @@ export async function sendOfflineMessagePush(pool, {
     console.error("push send error", e)
   }
 }
+
+export async function sendIncomingCallPush(pool, {
+  recipientId,
+  callerName,
+  conversationId,
+  callId,
+  mode,
+}) {
+  if (!isFcmConfigured()) return
+  try {
+    const { rows: devices } = await pool.query(
+      `SELECT id, token FROM "DeviceToken" WHERE "userId" = $1`,
+      [recipientId]
+    )
+    if (devices.length === 0) return
+
+    const accessToken = await getFcmAccessToken()
+    if (!accessToken) return
+
+    const callLabel = mode === "AUDIO" ? "voice call" : "video call"
+    const endpoint = `https://fcm.googleapis.com/v1/projects/${process.env.FCM_PROJECT_ID}/messages:send`
+    await Promise.all(
+      devices.map(async (device) => {
+        try {
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              message: {
+                token: device.token,
+                notification: {
+                  title: `Incoming ${callLabel} · SparkLovo`,
+                  body: `${callerName || "Someone"} is calling you…`,
+                },
+                data: {
+                  type: "INCOMING_CALL",
+                  conversationId,
+                  callId,
+                  mode: mode === "AUDIO" ? "AUDIO" : "VIDEO",
+                  callerName: callerName || "SparkLovo Member",
+                },
+                android: {
+                  priority: "high",
+                  ttl: "40s",
+                  notification: {
+                    channel_id: "spark_calls",
+                  },
+                },
+              },
+            }),
+          })
+          if (res.status === 404 || res.status === 400) {
+            const text = await res.text()
+            if (text.includes("UNREGISTERED") || text.includes("NOT_FOUND")) {
+              await pool.query(`DELETE FROM "DeviceToken" WHERE id = $1`, [
+                device.id,
+              ])
+            }
+          }
+        } catch {
+          // non-blocking
+        }
+      })
+    )
+  } catch (e) {
+    console.error("incoming call push error", e)
+  }
+}

@@ -18,8 +18,11 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -27,6 +30,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,11 +48,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spark.dating.AppContainer
 import com.spark.dating.data.ApiResult
+import com.spark.dating.data.IncomingCallEvent
 import com.spark.dating.data.MatchOtherUserDto
 import com.spark.dating.data.MeResponse
 import com.spark.dating.data.WalletSummaryDto
 import com.spark.dating.push.SparkFirebaseMessagingService
 import com.spark.dating.ui.auth.AuthScreen
+import com.spark.dating.ui.call.ActiveCallScreen
+import com.spark.dating.ui.call.ActiveCallSession
+import com.spark.dating.ui.call.IncomingCallOverlay
 import com.spark.dating.ui.chat.ChatScreen
 import com.spark.dating.ui.discover.DiscoverScreen
 import com.spark.dating.ui.matches.MatchesScreen
@@ -90,6 +98,12 @@ fun SparkApp(container: AppContainer) {
   var overlay by remember { mutableStateOf<ActiveOverlay>(ActiveOverlay.None) }
   var initialTabResolved by remember { mutableStateOf(false) }
 
+  // Global Voice & Video Call state (works from any tab!)
+  var incomingCall by remember { mutableStateOf<IncomingCallEvent?>(null) }
+  var activeCall by remember { mutableStateOf<ActiveCallSession?>(null) }
+  var callLowBalanceWarning by remember { mutableStateOf<String?>(null) }
+  var callNoticeDialog by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+
   val notificationPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestPermission(),
   ) { /* granted or declined — notifications are optional */ }
@@ -123,7 +137,83 @@ fun SparkApp(container: AppContainer) {
       socketManager.disconnect()
       me = null
       overlay = ActiveOverlay.None
+      incomingCall = null
+      activeCall = null
       initialTabResolved = false
+    }
+  }
+
+  // Global Socket.io Voice & Video call listeners
+  LaunchedEffect(Unit) {
+    socketManager.incomingCalls.collect { evt ->
+      if (activeCall != null) {
+        socketManager.declineCall(evt.callId)
+      } else {
+        incomingCall = evt
+      }
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    socketManager.callAccepted.collect { evt ->
+      val cur = activeCall
+      if (cur != null && cur.callId == evt.callId && cur.role == "CALLER" && cur.phase == "RINGING") {
+        activeCall = cur.copy(phase = "CONNECTING")
+      }
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    socketManager.callBilling.collect { evt ->
+      val cur = activeCall
+      if (cur != null && cur.callId == evt.callId) {
+        activeCall = cur.copy(
+          coinBalance = evt.coinBalance ?: cur.coinBalance,
+          isPremium = evt.isPremium,
+        )
+        evt.coinBalance?.let { newBal ->
+          me = me?.let { m -> m.copy(wallet = m.wallet.copy(coinBalance = newBal)) }
+        }
+      }
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    socketManager.callLowBalance.collect { evt ->
+      if (activeCall?.callId == evt.callId) {
+        callLowBalanceWarning = evt.message
+      }
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    socketManager.callEnded.collect { evt ->
+      if (incomingCall?.callId == evt.callId) {
+        incomingCall = null
+      }
+      val cur = activeCall
+      if (cur != null && cur.callId == evt.callId) {
+        activeCall = null
+        callLowBalanceWarning = null
+        refreshMe()
+        when (evt.reason) {
+          "INSUFFICIENT_COINS" -> callNoticeDialog = Triple(
+            "Call ended — out of coins",
+            "Top up coins or upgrade to Premium via Google Play for unlimited free voice & video calls.",
+            true,
+          )
+          "NO_ANSWER" -> callNoticeDialog = Triple(
+            "No answer",
+            "${cur.otherName} didn't answer right now.",
+            false,
+          )
+          "DECLINED" -> callNoticeDialog = Triple(
+            "Call declined",
+            "${cur.otherName} declined the call.",
+            false,
+          )
+        }
+      }
     }
   }
 
@@ -232,6 +322,144 @@ fun SparkApp(container: AppContainer) {
     return
   }
 
+  // Full-screen active Voice/Video Call overlay (takes priority over all screens)
+  activeCall?.let { session ->
+    BackHandler { /* prevent accidental back press during active call */ }
+    ActiveCallScreen(
+      repository = repository,
+      call = session,
+      lowBalanceWarning = callLowBalanceWarning,
+      onConnected = {
+        activeCall = activeCall?.copy(phase = "CONNECTED")
+      },
+      onEndCall = {
+        if (session.phase == "RINGING" && session.role == "CALLER") {
+          socketManager.cancelCall(session.callId)
+        } else {
+          socketManager.endCall(session.callId, "ENDED")
+        }
+        activeCall = null
+        callLowBalanceWarning = null
+        refreshMe()
+      },
+      onErrorAndClose = { errMsg, showWallet ->
+        socketManager.endCall(session.callId, "ERROR")
+        activeCall = null
+        callLowBalanceWarning = null
+        callNoticeDialog = Triple(
+          if (showWallet) "More coins needed" else "Call failed",
+          errMsg,
+          showWallet,
+        )
+      },
+      onBlockedAndEnded = {
+        socketManager.endCall(session.callId, "BLOCKED")
+        activeCall = null
+        callLowBalanceWarning = null
+        overlay = ActiveOverlay.None
+        selectedTab = MainTab.MATCHES
+      },
+    )
+    return
+  }
+
+  // Incoming Call ringing overlay (explicit Accept / Decline consent)
+  incomingCall?.let { inc ->
+    IncomingCallOverlay(
+      incoming = inc,
+      onDecline = {
+        socketManager.declineCall(inc.callId)
+        incomingCall = null
+      },
+      onAcceptAudio = {
+        incomingCall = null
+        scope.launch {
+          val (ok, err) = socketManager.acceptCall(inc.callId)
+          if (ok) {
+            activeCall = ActiveCallSession(
+              callId = inc.callId,
+              conversationId = inc.conversationId,
+              roomName = inc.roomName,
+              mode = "AUDIO",
+              role = "CALLEE",
+              otherUserId = inc.callerId,
+              otherName = inc.callerName,
+              otherPhoto = inc.callerPhoto,
+              phase = "CONNECTING",
+              coinsPerMinute = inc.coinsPerMinute,
+              isPremium = true,
+              coinBalance = null,
+              initialQuality = me?.preference?.videoCallQuality ?: "DATA_SAVER",
+            )
+          } else {
+            callNoticeDialog = Triple("Call unavailable", err ?: "This call ended.", false)
+          }
+        }
+      },
+      onAcceptVideo = {
+        incomingCall = null
+        scope.launch {
+          val (ok, err) = socketManager.acceptCall(inc.callId)
+          if (ok) {
+            activeCall = ActiveCallSession(
+              callId = inc.callId,
+              conversationId = inc.conversationId,
+              roomName = inc.roomName,
+              mode = "VIDEO",
+              role = "CALLEE",
+              otherUserId = inc.callerId,
+              otherName = inc.callerName,
+              otherPhoto = inc.callerPhoto,
+              phase = "CONNECTING",
+              coinsPerMinute = inc.coinsPerMinute,
+              isPremium = true,
+              coinBalance = null,
+              initialQuality = me?.preference?.videoCallQuality ?: "DATA_SAVER",
+            )
+          } else {
+            callNoticeDialog = Triple("Call unavailable", err ?: "This call ended.", false)
+          }
+        }
+      },
+    )
+    return
+  }
+
+  // Call notice / insufficient coins dialog
+  callNoticeDialog?.let { (title, body, openWalletCta) ->
+    AlertDialog(
+      onDismissRequest = { callNoticeDialog = null },
+      title = { Text(title, fontWeight = FontWeight.Bold) },
+      text = { Text(body) },
+      confirmButton = {
+        if (openWalletCta) {
+          Button(
+            onClick = {
+              callNoticeDialog = null
+              overlay = ActiveOverlay.None
+              selectedTab = MainTab.WALLET
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = SparkPink),
+          ) {
+            Text("Open Wallet")
+          }
+        } else {
+          Button(
+            onClick = { callNoticeDialog = null },
+            colors = ButtonDefaults.buttonColors(containerColor = SparkPink),
+          ) {
+            Text("OK")
+          }
+        }
+      },
+      dismissButton = if (openWalletCta) {
+        { TextButton(onClick = { callNoticeDialog = null }) { Text("Close") } }
+      } else {
+        null
+      },
+    )
+  }
+
   // Full-screen overlay routes (Chat / Settings)
   when (val active = overlay) {
     is ActiveOverlay.Chat -> {
@@ -250,6 +478,34 @@ fun SparkApp(container: AppContainer) {
               isPremium = update.isPremium,
             )
           )
+        },
+        onStartCall = { mode ->
+          scope.launch {
+            val res = socketManager.inviteCall(active.conversationId, mode)
+            if (res.ok && res.callId != null && res.roomName != null) {
+              activeCall = ActiveCallSession(
+                callId = res.callId,
+                conversationId = active.conversationId,
+                roomName = res.roomName,
+                mode = mode,
+                role = "CALLER",
+                otherUserId = active.otherUser.id,
+                otherName = active.otherUser.displayName,
+                otherPhoto = active.otherUser.photo,
+                phase = "RINGING",
+                coinsPerMinute = res.coinsPerMinute,
+                isPremium = res.isPremium,
+                coinBalance = res.coinBalance,
+                initialQuality = me?.preference?.videoCallQuality ?: "DATA_SAVER",
+              )
+            } else {
+              callNoticeDialog = Triple(
+                if (res.code == "INSUFFICIENT_COINS") "More coins needed" else "Could not start call",
+                res.error ?: "Unable to place call right now.",
+                res.code == "INSUFFICIENT_COINS",
+              )
+            }
+          }
         },
         onOpenWallet = {
           overlay = ActiveOverlay.None

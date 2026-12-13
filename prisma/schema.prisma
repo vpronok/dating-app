@@ -145,10 +145,11 @@ model Preference {
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  minAge         Int      @default(18)
-  maxAge         Int      @default(99)
-  maxDistanceKm  Int      @default(50)
-  seekingGenders String[] // which genders this user wants to see
+  minAge           Int      @default(18)
+  maxAge           Int      @default(99)
+  maxDistanceKm    Int      @default(50)
+  seekingGenders   String[] // which genders this user wants to see
+  videoCallQuality String   @default("DATA_SAVER") // DATA_SAVER | STANDARD | HD | AUDIO_ONLY
 
   updatedAt DateTime @updatedAt
 }
@@ -336,6 +337,7 @@ model AppSetting {
   superLikeCoinCost      Int               @default(3)
   boostCoinCost          Int               @default(10)
   boostDurationMinutes   Int               @default(30)
+  callCoinsPerMinute     Int               @default(10)
   premiumMonthlyPriceUsd Float             @default(9.99)
   usdToKesRate           Float             @default(130)
   updatedAt              DateTime          @updatedAt
@@ -360,6 +362,7 @@ enum CoinTransactionType {
   MESSAGE_SPEND
   SUPERLIKE_SPEND
   BOOST_SPEND
+  CALL_SPEND
   ADMIN_CREDIT
   ADMIN_DEBIT
   REFUND

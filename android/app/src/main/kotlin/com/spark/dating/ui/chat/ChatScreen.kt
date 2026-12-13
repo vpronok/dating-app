@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -127,6 +129,7 @@ fun ChatScreen(
   currentUserId: String,
   wallet: WalletSummaryDto,
   onWalletSocketUpdate: (SocketWalletUpdate) -> Unit,
+  onStartCall: (mode: String) -> Unit,
   onOpenWallet: () -> Unit,
   onBack: () -> Unit,
 ) {
@@ -407,6 +410,12 @@ fun ChatScreen(
         }
       },
       actions = {
+        IconButton(onClick = { onStartCall("AUDIO") }) {
+          Icon(Icons.Filled.Call, contentDescription = "Voice Call", tint = SparkPink)
+        }
+        IconButton(onClick = { onStartCall("VIDEO") }) {
+          Icon(Icons.Filled.Videocam, contentDescription = "Video Call", tint = SparkPink)
+        }
         Box {
           IconButton(onClick = { showMenu = true }) {
             Icon(Icons.Filled.MoreVert, contentDescription = "Options", tint = SparkSlate500)

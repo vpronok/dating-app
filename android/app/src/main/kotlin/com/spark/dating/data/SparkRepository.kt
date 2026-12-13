@@ -149,6 +149,15 @@ class SparkRepository(
   suspend fun reportUser(targetId: String, reason: String, details: String?): ApiResult<OkResponse> =
     safeCall { api.reportUser(ReportRequest(targetId, reason, details)) }
 
+  suspend fun getCallToken(
+    conversationId: String,
+    roomName: String,
+    mode: String,
+    role: String,
+  ): ApiResult<CallTokenResponse> = safeCall {
+    api.getCallToken(CallTokenRequest(conversationId, roomName, mode, role))
+  }
+
   suspend fun getWallet(): ApiResult<WalletDetailResponse> = safeCall { api.getWallet() }
 
   suspend fun getGooglePlayProducts(): ApiResult<GooglePlayProductsResponse> =

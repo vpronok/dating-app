@@ -10,9 +10,12 @@ import {
   Flag,
   MapPin,
   MoreVertical,
+  Phone,
   User,
+  Video,
 } from "lucide-react"
 import { useSocket } from "@/components/socket-provider"
+import { useCall } from "@/components/call-manager"
 
 function formatLastSeen(iso?: string | null) {
   if (!iso) return "Offline"
@@ -49,6 +52,7 @@ function getInitials(name: string) {
 }
 
 export default function ChatHeader({
+  conversationId,
   otherUserId,
   otherName,
   otherPhoto,
@@ -57,6 +61,7 @@ export default function ChatHeader({
   otherVerified = false,
   otherLastActiveAt = null,
 }: {
+  conversationId: string
   otherUserId: string
   otherName: string
   otherPhoto: string | null
@@ -67,6 +72,7 @@ export default function ChatHeader({
 }) {
   const router = useRouter()
   const { connected, onlineUsers, lastSeenByUser, queryPresence } = useSocket()
+  const { startCall, inCall } = useCall()
   const menuRef = useRef<HTMLDivElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [reporting, setReporting] = useState(false)
@@ -211,51 +217,91 @@ export default function ChatHeader({
           </button>
         </div>
 
-        <div ref={menuRef} className="relative">
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => {
-              setMenuOpen((o) => !o)
-              setReporting(false)
-            }}
-            aria-label="Conversation options"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            disabled={inCall}
+            onClick={() =>
+              startCall({
+                conversationId,
+                otherUserId,
+                otherName,
+                otherPhoto,
+                mode: "AUDIO",
+              })
+            }
+            aria-label={`Voice call ${otherName}`}
+            title="Voice call (Free for Premium · coins/min standard)"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-pink-50 hover:text-pink-600 disabled:opacity-40"
           >
-            <MoreVertical className="h-5 w-5" />
+            <Phone className="h-4.5 w-4.5" />
           </button>
 
-          {menuOpen && !reporting && (
-            <div className="absolute right-0 top-11 z-20 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false)
-                  setPhotoPreview(true)
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100"
-              >
-                <User className="h-4 w-4 text-slate-400" />
-                <span>View profile</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setReporting(true)}
-                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100"
-              >
-                <Flag className="h-4 w-4 text-slate-400" />
-                <span>Report {otherName}</span>
-              </button>
-              <button
-                type="button"
-                onClick={block}
-                disabled={busy}
-                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 transition hover:bg-red-50 disabled:opacity-50"
-              >
-                <Ban className="h-4 w-4" />
-                <span>Block {otherName}</span>
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            disabled={inCall}
+            onClick={() =>
+              startCall({
+                conversationId,
+                otherUserId,
+                otherName,
+                otherPhoto,
+                mode: "VIDEO",
+              })
+            }
+            aria-label={`Video call ${otherName}`}
+            title="Video call (Free for Premium · coins/min standard)"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-pink-50 hover:text-pink-600 disabled:opacity-40"
+          >
+            <Video className="h-5 w-5" />
+          </button>
+
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen((o) => !o)
+                setReporting(false)
+              }}
+              aria-label="Conversation options"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <MoreVertical className="h-5 w-5" />
+            </button>
+
+            {menuOpen && !reporting && (
+              <div className="absolute right-0 top-11 z-20 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setPhotoPreview(true)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100"
+                >
+                  <User className="h-4 w-4 text-slate-400" />
+                  <span>View profile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReporting(true)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100"
+                >
+                  <Flag className="h-4 w-4 text-slate-400" />
+                  <span>Report {otherName}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={block}
+                  disabled={busy}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                >
+                  <Ban className="h-4 w-4" />
+                  <span>Block {otherName}</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

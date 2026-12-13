@@ -74,6 +74,7 @@ export async function GET(req: Request) {
         superLikeCoinCost: settings.superLikeCoinCost,
         boostCoinCost: settings.boostCoinCost,
         boostDurationMinutes: settings.boostDurationMinutes,
+        callCoinsPerMinute: settings.callCoinsPerMinute,
         premiumMonthlyPriceUsd: settings.premiumMonthlyPriceUsd,
       },
     },

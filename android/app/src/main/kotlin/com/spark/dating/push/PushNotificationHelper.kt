@@ -25,6 +25,7 @@ import com.spark.dating.R
 object PushNotificationHelper {
   const val CHANNEL_MATCHES = "spark_default"
   const val CHANNEL_MESSAGES = "spark_messages"
+  const val CHANNEL_CALLS = "spark_calls"
   const val EXTRA_CONVERSATION_ID = "spark_conversation_id"
 
   fun ensureNotificationChannels(context: Context) {
@@ -50,7 +51,16 @@ object PushNotificationHelper {
       enableVibration(true)
     }
 
-    manager.createNotificationChannels(listOf(matchChannel, messageChannel))
+    val callChannel = NotificationChannel(
+      CHANNEL_CALLS,
+      "Voice & Video Calls",
+      NotificationManager.IMPORTANCE_HIGH,
+    ).apply {
+      description = "Incoming SparkLovo voice and video call alerts."
+      enableVibration(true)
+    }
+
+    manager.createNotificationChannels(listOf(matchChannel, messageChannel, callChannel))
   }
 
   fun showMessageNotification(
@@ -135,6 +145,51 @@ object PushNotificationHelper {
       .setContentText(body.ifBlank { "Open SparkLovo to say hello." })
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setAutoCancel(true)
+      .setContentIntent(pendingIntent)
+      .build()
+
+    runCatching {
+      NotificationManagerCompat.from(context).notify(reqCode, notification)
+    }
+  }
+
+  fun showIncomingCallNotification(
+    context: Context,
+    conversationId: String,
+    callerName: String,
+    mode: String,
+  ) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS,
+      ) == PackageManager.PERMISSION_GRANTED
+      if (!granted) return
+    }
+
+    ensureNotificationChannels(context)
+
+    val intent = Intent(context, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      putExtra(EXTRA_CONVERSATION_ID, conversationId)
+    }
+    val reqCode = ("call_$conversationId").hashCode()
+    val pendingIntent = PendingIntent.getActivity(
+      context,
+      reqCode,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val label = if (mode == "AUDIO") "Voice call" else "Video call"
+    val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+      .setSmallIcon(R.drawable.ic_notification)
+      .setColor(0xFFEC4899.toInt())
+      .setContentTitle("Incoming $label · SparkLovo")
+      .setContentText("${callerName.ifBlank { "Someone" }} is calling you…")
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setCategory(NotificationCompat.CATEGORY_CALL)
       .setDefaults(NotificationCompat.DEFAULT_ALL)
       .setAutoCancel(true)
       .setContentIntent(pendingIntent)

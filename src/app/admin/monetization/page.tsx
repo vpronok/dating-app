@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import { getAppSettings } from "@/lib/app-settings"
 import { getMpesaMode } from "@/lib/payments/mpesa"
 import { getPaystackMode } from "@/lib/payments/paystack"
+import { getLiveKitConfig } from "@/lib/livekit"
 import MonetizationPanel from "./monetization-panel"
 
 export default async function AdminMonetizationPage() {
@@ -67,6 +68,10 @@ export default async function AdminMonetizationPage() {
         gatewayStatus={{
           mpesa: getMpesaMode(),
           paystack: getPaystackMode(),
+          livekit: {
+            configured: getLiveKitConfig().configured,
+            url: getLiveKitConfig().url || null,
+          },
         }}
         initialSettings={{
           freeMessageLimit: settings.freeMessageLimit,
@@ -74,6 +79,7 @@ export default async function AdminMonetizationPage() {
           superLikeCoinCost: settings.superLikeCoinCost,
           boostCoinCost: settings.boostCoinCost,
           boostDurationMinutes: settings.boostDurationMinutes,
+          callCoinsPerMinute: settings.callCoinsPerMinute,
           premiumMonthlyPriceUsd: settings.premiumMonthlyPriceUsd,
           usdToKesRate: settings.usdToKesRate,
         }}

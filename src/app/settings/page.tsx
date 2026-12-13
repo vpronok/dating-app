@@ -47,6 +47,7 @@ export default async function SettingsPage() {
                   maxAge: pref.maxAge,
                   maxDistanceKm: pref.maxDistanceKm,
                   seekingGenders: pref.seekingGenders,
+                  videoCallQuality: pref.videoCallQuality,
                 }
               : null
           }

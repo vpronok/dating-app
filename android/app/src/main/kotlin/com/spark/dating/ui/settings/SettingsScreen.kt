@@ -84,6 +84,13 @@ private val GENDER_FILTERS = listOf(
   "other" to "Other",
 )
 
+private val VIDEO_QUALITY_OPTIONS = listOf(
+  Triple("DATA_SAVER", "Data Saver (360p)", "Default · Low data, smooth on 3G/4G"),
+  Triple("STANDARD", "Standard (480p)", "Balanced clarity & data usage"),
+  Triple("HD", "High Quality (720p)", "Crisp HD · Best on Wi-Fi"),
+  Triple("AUDIO_ONLY", "Audio Only", "Minimal data · Camera stays off"),
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -108,6 +115,9 @@ fun SettingsScreen(
   }
   var seeking by remember(initialPreference) {
     mutableStateOf(initialPreference?.seekingGenders ?: emptyList())
+  }
+  var videoCallQuality by remember(initialPreference) {
+    mutableStateOf(initialPreference?.videoCallQuality ?: "DATA_SAVER")
   }
   var city by remember(initialProfile) { mutableStateOf(initialProfile?.city.orEmpty()) }
   var lat by remember(initialProfile) { mutableStateOf(initialProfile?.latitude) }
@@ -274,6 +284,34 @@ fun SettingsScreen(
             color = SparkSlate500,
           )
 
+          Spacer(Modifier.height(4.dp))
+          Text("Voice & Video Call Quality", fontWeight = FontWeight.Bold, color = SparkSlate900)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            VIDEO_QUALITY_OPTIONS.forEach { (key, label, _) ->
+              val selected = videoCallQuality == key
+              FilterChip(
+                selected = selected,
+                onClick = { videoCallQuality = key },
+                label = { Text(label) },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = SparkPinkSoft,
+                  selectedLabelColor = SparkPink,
+                ),
+              )
+            }
+          }
+          val selectedQualityDesc = VIDEO_QUALITY_OPTIONS
+            .firstOrNull { it.first == videoCallQuality }?.third
+            ?: "Default · Low data, smooth on 3G/4G"
+          Text(
+            "$selectedQualityDesc · Calls are never recorded.",
+            style = MaterialTheme.typography.bodySmall,
+            color = SparkSlate500,
+          )
+
           Button(
             onClick = {
               val parsedMin = minAgeText.toIntOrNull()
@@ -299,6 +337,7 @@ fun SettingsScreen(
                     maxAge = parsedMax,
                     maxDistanceKm = distanceKm.roundToInt().coerceIn(1, 500),
                     seekingGenders = seeking,
+                    videoCallQuality = videoCallQuality,
                   )
                 )
                 busy = false

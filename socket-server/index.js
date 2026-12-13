@@ -1,4 +1,5 @@
 import "dotenv/config"
+import { randomUUID } from "crypto"
 import { createServer } from "http"
 import { Server } from "socket.io"
 import { createAdapter } from "@socket.io/redis-adapter"
@@ -6,7 +7,11 @@ import { createClient } from "redis"
 import jwt from "jsonwebtoken"
 import pkg from "pg"
 import { containsContactInfo, redactContactInfo } from "./contact-filter.js"
-import { isFcmConfigured, sendOfflineMessagePush } from "./push.js"
+import {
+  isFcmConfigured,
+  sendIncomingCallPush,
+  sendOfflineMessagePush,
+} from "./push.js"
 
 const { Pool } = pkg
 
@@ -57,6 +62,122 @@ console.log("Redis adapter connected")
 for await (const batch of pubClient.scanIterator({ MATCH: "presence:sockets:*" })) {
   const keys = Array.isArray(batch) ? batch : [batch]
   if (keys.length > 0) await pubClient.del(keys)
+}
+
+// --- Voice & Video Call Signaling + Server-Enforced Per-Minute Coin Billing ---
+const activeCalls = new Map() // callId -> call state
+const userActiveCall = new Map() // userId -> callId
+
+async function chargeCallMinute(call) {
+  if (call.callerIsPremium || call.coinsPerMinute <= 0) {
+    call.minutesBilled += 1
+    io.to(`user:${call.callerId}`).emit("call:billing", {
+      callId: call.callId,
+      minutesBilled: call.minutesBilled,
+      coinsPerMinute: call.coinsPerMinute,
+      isPremium: true,
+    })
+    return { ok: true, isPremium: true }
+  }
+
+  const client = await pool.connect()
+  try {
+    await client.query("BEGIN")
+    const userRes = await client.query(
+      `SELECT "coinBalance", "premiumUntil" FROM "User" WHERE id = $1 FOR UPDATE`,
+      [call.callerId]
+    )
+    if (userRes.rows.length === 0) {
+      await client.query("ROLLBACK")
+      return { ok: false, reason: "USER_NOT_FOUND" }
+    }
+
+    const u = userRes.rows[0]
+    const isPremiumNow = Boolean(u.premiumUntil && new Date(u.premiumUntil) > new Date())
+    if (isPremiumNow) {
+      await client.query("COMMIT")
+      call.callerIsPremium = true
+      call.minutesBilled += 1
+      io.to(`user:${call.callerId}`).emit("call:billing", {
+        callId: call.callId,
+        coinBalance: u.coinBalance,
+        minutesBilled: call.minutesBilled,
+        coinsPerMinute: call.coinsPerMinute,
+        isPremium: true,
+      })
+      return { ok: true, isPremium: true, coinBalance: u.coinBalance }
+    }
+
+    if (u.coinBalance < call.coinsPerMinute) {
+      await client.query("ROLLBACK")
+      return { ok: false, reason: "INSUFFICIENT_COINS", coinBalance: u.coinBalance }
+    }
+
+    const nextBalance = u.coinBalance - call.coinsPerMinute
+    await client.query(`UPDATE "User" SET "coinBalance" = $1 WHERE id = $2`, [
+      nextBalance,
+      call.callerId,
+    ])
+    const label = call.mode === "AUDIO" ? "Voice call (1 min)" : "Video call (1 min)"
+    await client.query(
+      `INSERT INTO "CoinTransaction"
+        (id, "userId", amount, "balanceAfter", type, description, reference, "createdAt")
+       VALUES (gen_random_uuid(), $1, $2, $3, 'CALL_SPEND'::"CoinTransactionType", $4, $5, now())`,
+      [call.callerId, -call.coinsPerMinute, nextBalance, label, call.conversationId]
+    )
+    await client.query("COMMIT")
+
+    call.minutesBilled += 1
+    io.to(`user:${call.callerId}`).emit("call:billing", {
+      callId: call.callId,
+      coinBalance: nextBalance,
+      minutesBilled: call.minutesBilled,
+      coinsPerMinute: call.coinsPerMinute,
+      isPremium: false,
+    })
+
+    if (nextBalance < call.coinsPerMinute) {
+      io.to(`user:${call.callerId}`).emit("call:low-balance", {
+        callId: call.callId,
+        coinBalance: nextBalance,
+        coinsPerMinute: call.coinsPerMinute,
+        message: "Low balance: less than 1 minute remaining on this call.",
+      })
+    }
+
+    return { ok: true, isPremium: false, coinBalance: nextBalance }
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {})
+    console.error("chargeCallMinute error", e)
+    return { ok: false, reason: "SERVER_ERROR" }
+  } finally {
+    client.release()
+  }
+}
+
+function finalizeCall(callId, reason = "ENDED") {
+  const call = activeCalls.get(callId)
+  if (!call) return
+  if (call.ringTimer) clearTimeout(call.ringTimer)
+  if (call.billingTimer) clearInterval(call.billingTimer)
+  activeCalls.delete(callId)
+  if (userActiveCall.get(call.callerId) === callId) userActiveCall.delete(call.callerId)
+  if (userActiveCall.get(call.calleeId) === callId) userActiveCall.delete(call.calleeId)
+
+  const durationSeconds = call.connectedAt
+    ? Math.max(0, Math.round((Date.now() - call.connectedAt) / 1000))
+    : 0
+
+  const payload = {
+    callId,
+    conversationId: call.conversationId,
+    roomName: call.roomName,
+    reason,
+    durationSeconds,
+    minutesBilled: call.minutesBilled,
+  }
+  io.to(`user:${call.callerId}`).emit("call:ended", payload)
+  io.to(`user:${call.calleeId}`).emit("call:ended", payload)
 }
 
 // --- Auth middleware ---
@@ -470,6 +591,201 @@ io.on("connection", (socket) => {
     }
   })
 
+  // --- Voice & Video Call Signaling Events ---
+  socket.on("call:invite", async ({ conversationId, mode }, ack) => {
+    try {
+      if (!conversationId) return ack?.({ error: "Invalid call request" })
+      const callMode = mode === "AUDIO" ? "AUDIO" : "VIDEO"
+      const membership = await getMembership(conversationId, userId)
+      if (!membership) return ack?.({ error: "Not a member of this conversation" })
+      if (await blockBetween(conversationId)) {
+        return ack?.({ error: "Calling is unavailable for this conversation" })
+      }
+
+      const calleeId = membership.otherUserId
+      if (userActiveCall.has(userId)) {
+        return ack?.({ error: "You are already on another call.", code: "BUSY" })
+      }
+      if (userActiveCall.has(calleeId)) {
+        return ack?.({ error: "This user is currently on another call.", code: "BUSY" })
+      }
+
+      const [settingRes, callerRes, profileRes] = await Promise.all([
+        pool.query(
+          `SELECT "callCoinsPerMinute" FROM "AppSetting" WHERE id = 'singleton' LIMIT 1`
+        ),
+        pool.query(
+          `SELECT "coinBalance", "premiumUntil" FROM "User" WHERE id = $1 LIMIT 1`,
+          [userId]
+        ),
+        pool.query(
+          `SELECT p."displayName", p."isVerified",
+                  (SELECT ph.url FROM "Photo" ph
+                   WHERE ph."profileId" = p.id AND ph.status <> 'REJECTED'
+                   ORDER BY ph."isPrimary" DESC, ph."order" ASC LIMIT 1) AS photo
+           FROM "Profile" p WHERE p."userId" = $1 LIMIT 1`,
+          [userId]
+        ),
+      ])
+
+      const coinsPerMinute = settingRes.rows[0]?.callCoinsPerMinute ?? 10
+      const caller = callerRes.rows[0]
+      if (!caller) return ack?.({ error: "Account not found" })
+      const callerIsPremium = Boolean(
+        caller.premiumUntil && new Date(caller.premiumUntil) > new Date()
+      )
+
+      if (!callerIsPremium && coinsPerMinute > 0 && caller.coinBalance < coinsPerMinute) {
+        return ack?.({
+          error: `Calls cost ${coinsPerMinute} coins/min (free for Premium). Top up your wallet to place a call.`,
+          code: "INSUFFICIENT_COINS",
+          required: coinsPerMinute,
+        })
+      }
+
+      const callId = randomUUID()
+      const roomName = `spark-call-${callId}`
+      const callerProfile = profileRes.rows[0]
+      const callerName = callerProfile?.displayName ?? "SparkLovo Member"
+
+      const call = {
+        callId,
+        conversationId,
+        roomName,
+        callerId: userId,
+        calleeId,
+        mode: callMode,
+        status: "RINGING",
+        coinsPerMinute,
+        callerIsPremium,
+        minutesBilled: 0,
+        connectedAt: null,
+        ringTimer: null,
+        billingTimer: null,
+      }
+
+      call.ringTimer = setTimeout(() => {
+        if (call.status === "RINGING") {
+          finalizeCall(callId, "NO_ANSWER")
+        }
+      }, 40_000)
+
+      activeCalls.set(callId, call)
+      userActiveCall.set(userId, callId)
+      userActiveCall.set(calleeId, callId)
+
+      io.to(`user:${calleeId}`).emit("call:incoming", {
+        callId,
+        conversationId,
+        roomName,
+        mode: callMode,
+        coinsPerMinute,
+        caller: {
+          id: userId,
+          displayName: callerName,
+          photo: callerProfile?.photo ?? null,
+          isVerified: Boolean(callerProfile?.isVerified),
+        },
+      })
+
+      if (isFcmConfigured()) {
+        pubClient
+          .sCard(`presence:sockets:${calleeId}`)
+          .then(async (onlineSockets) => {
+            if (onlineSockets > 0) return
+            await sendIncomingCallPush(pool, {
+              recipientId: calleeId,
+              callerName,
+              conversationId,
+              callId,
+              mode: callMode,
+            })
+          })
+          .catch(() => {})
+      }
+
+      ack?.({
+        ok: true,
+        callId,
+        roomName,
+        mode: callMode,
+        coinsPerMinute,
+        isPremium: callerIsPremium,
+        coinBalance: caller.coinBalance,
+      })
+    } catch (e) {
+      console.error("call:invite error", e)
+      ack?.({ error: "Could not start call" })
+    }
+  })
+
+  socket.on("call:accept", async ({ callId }, ack) => {
+    try {
+      const call = activeCalls.get(callId)
+      if (!call || call.calleeId !== userId || call.status !== "RINGING") {
+        return ack?.({ error: "Call is no longer available" })
+      }
+      if (call.ringTimer) {
+        clearTimeout(call.ringTimer)
+        call.ringTimer = null
+      }
+
+      // Charge first minute atomically upon connect (free for Premium callers)
+      const firstCharge = await chargeCallMinute(call)
+      if (!firstCharge.ok) {
+        finalizeCall(callId, firstCharge.reason || "INSUFFICIENT_COINS")
+        return ack?.({ error: "Caller does not have enough coins to connect." })
+      }
+
+      call.status = "ACTIVE"
+      call.connectedAt = Date.now()
+
+      // Bill each subsequent minute server-side
+      call.billingTimer = setInterval(async () => {
+        if (!activeCalls.has(callId)) return
+        const res = await chargeCallMinute(call)
+        if (!res.ok) {
+          finalizeCall(callId, res.reason || "INSUFFICIENT_COINS")
+        }
+      }, 60_000)
+
+      const acceptedPayload = {
+        callId: call.callId,
+        conversationId: call.conversationId,
+        roomName: call.roomName,
+        mode: call.mode,
+        coinsPerMinute: call.coinsPerMinute,
+        callerIsPremium: call.callerIsPremium,
+      }
+      io.to(`user:${call.callerId}`).emit("call:accepted", acceptedPayload)
+      io.to(`user:${call.calleeId}`).emit("call:accepted", acceptedPayload)
+      ack?.({ ok: true, ...acceptedPayload })
+    } catch (e) {
+      console.error("call:accept error", e)
+      ack?.({ error: "Could not accept call" })
+    }
+  })
+
+  socket.on("call:decline", ({ callId }) => {
+    const call = activeCalls.get(callId)
+    if (!call) return
+    if (call.calleeId !== userId && call.callerId !== userId) return
+    finalizeCall(callId, "DECLINED")
+  })
+
+  socket.on("call:cancel", ({ callId }) => {
+    const call = activeCalls.get(callId)
+    if (!call || call.callerId !== userId) return
+    finalizeCall(callId, "CANCELLED")
+  })
+
+  socket.on("call:end", ({ callId, reason }) => {
+    const call = activeCalls.get(callId)
+    if (!call) return
+    if (call.callerId !== userId && call.calleeId !== userId) return
+    finalizeCall(callId, typeof reason === "string" && reason ? reason : "ENDED")
+  })
+
   socket.on("disconnect", async () => {
     console.log(`✗ disconnected: user ${userId}`)
     try {
@@ -483,6 +799,15 @@ io.on("connection", (socket) => {
           [userId]
         )
         await broadcastPresence(userId, false, nowIso)
+
+        // Clean up any RINGING call if user fully disconnected
+        const activeCallId = userActiveCall.get(userId)
+        if (activeCallId) {
+          const call = activeCalls.get(activeCallId)
+          if (call && call.status === "RINGING") {
+            finalizeCall(activeCallId, call.callerId === userId ? "CANCELLED" : "NO_ANSWER")
+          }
+        }
       }
     } catch (e) {
       console.error("presence disconnect error", e)

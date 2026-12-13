@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sliders,
   Smartphone,
+  Video,
 } from "lucide-react"
 
 type GatewayStatus = {
@@ -27,6 +28,10 @@ type GatewayStatus = {
     mode: "test" | "live" | "unconfigured"
     currency: string
   }
+  livekit: {
+    configured: boolean
+    url: string | null
+  }
 }
 
 type Settings = {
@@ -35,6 +40,7 @@ type Settings = {
   superLikeCoinCost: number
   boostCoinCost: number
   boostDurationMinutes: number
+  callCoinsPerMinute: number
   premiumMonthlyPriceUsd: number
   usdToKesRate: number
 }
@@ -133,6 +139,7 @@ export default function MonetizationPanel({
           superLikeCoinCost: Number(settings.superLikeCoinCost),
           boostCoinCost: Number(settings.boostCoinCost),
           boostDurationMinutes: Number(settings.boostDurationMinutes),
+          callCoinsPerMinute: Number(settings.callCoinsPerMinute),
           premiumMonthlyPriceUsd: Number(settings.premiumMonthlyPriceUsd),
           usdToKesRate: Number(settings.usdToKesRate),
         }),
@@ -259,7 +266,7 @@ export default function MonetizationPanel({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
@@ -321,6 +328,30 @@ export default function MonetizationPanel({
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
               Webhook path: <code className="font-mono">/api/payments/paystack/webhook</code>
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <Video className="h-4 w-4 text-violet-600" />
+                LiveKit (Voice &amp; Video Calls)
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  gatewayStatus.livekit.configured
+                    ? "bg-emerald-100 text-emerald-700"
+                    : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                {gatewayStatus.livekit.configured ? "Connected" : "Not configured"}
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs text-slate-600">
+              Env vars: <code className="font-mono">LIVEKIT_URL / API_KEY / API_SECRET</code>
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              No recording · Free for Premium · {settings.callCoinsPerMinute} coins/min standard
             </p>
           </div>
         </div>
@@ -427,6 +458,23 @@ export default function MonetizationPanel({
                   setSettings((s) => ({
                     ...s,
                     messageCoinCost: Number(e.target.value),
+                  }))
+                }
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              />
+            </label>
+
+            <label className="block text-xs font-medium text-slate-700">
+              Voice &amp; Video call (coins / min · free for Premium)
+              <input
+                type="number"
+                min={0}
+                max={500}
+                value={settings.callCoinsPerMinute}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    callCoinsPerMinute: Number(e.target.value),
                   }))
                 }
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"

@@ -28,7 +28,18 @@ export default function PrivacyPage() {
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-base font-bold text-slate-900">3. Payments & Third-Party Services</h2>
+        <h2 className="text-base font-bold text-slate-900">3. Voice &amp; Video Calls (Zero Recording)</h2>
+        <p>
+          SparkLovo offers real-time voice and video calls powered by LiveKit.{" "}
+          <strong>No voice or video calls are ever recorded, stored, or archived</strong> on
+          SparkLovo servers or by our calling infrastructure. Camera and microphone permissions are
+          requested only when you choose to start or answer a call, and you can toggle your camera,
+          mute audio, adjust video quality, or end &amp; report a call at any time.
+        </p>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-base font-bold text-slate-900">4. Payments &amp; Third-Party Services</h2>
         <p>
           We never store full payment card numbers or M-Pesa PINs. Payments are processed directly
           by licensed payment providers (Safaricom M-Pesa Daraja, Paystack, and Google Play). We

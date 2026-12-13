@@ -118,10 +118,11 @@ dependencies {
     exclude(group = "org.json", module = "json")
   }
 
-  // Google Play Billing, Location & Firebase Cloud Messaging
+  // Google Play Billing, Location, Firebase Cloud Messaging & LiveKit Calls
   implementation(libs.billing.ktx)
   implementation(libs.play.services.location)
   implementation(libs.firebase.messaging)
+  implementation(libs.livekit.android)
 
   // Tests
   testImplementation(libs.junit)

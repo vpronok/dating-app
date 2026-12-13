@@ -195,6 +195,7 @@ export default async function ChatPage({
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
           <ChatHeader
+            conversationId={conversationId}
             otherUserId={other.id}
             otherName={otherName}
             otherPhoto={otherPhoto}
