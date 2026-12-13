@@ -101,6 +101,7 @@ fun SparkApp(container: AppContainer) {
   // Global Voice & Video Call state (works from any tab!)
   var incomingCall by remember { mutableStateOf<IncomingCallEvent?>(null) }
   var activeCall by remember { mutableStateOf<ActiveCallSession?>(null) }
+  var startingCall by remember { mutableStateOf(false) }
   var callLowBalanceWarning by remember { mutableStateOf<String?>(null) }
   var callNoticeDialog by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
 
@@ -480,30 +481,36 @@ fun SparkApp(container: AppContainer) {
           )
         },
         onStartCall = { mode ->
+          if (startingCall || activeCall != null) return@ChatScreen
+          startingCall = true
           scope.launch {
-            val res = socketManager.inviteCall(active.conversationId, mode)
-            if (res.ok && res.callId != null && res.roomName != null) {
-              activeCall = ActiveCallSession(
-                callId = res.callId,
-                conversationId = active.conversationId,
-                roomName = res.roomName,
-                mode = mode,
-                role = "CALLER",
-                otherUserId = active.otherUser.id,
-                otherName = active.otherUser.displayName,
-                otherPhoto = active.otherUser.photo,
-                phase = "RINGING",
-                coinsPerMinute = res.coinsPerMinute,
-                isPremium = res.isPremium,
-                coinBalance = res.coinBalance,
-                initialQuality = me?.preference?.videoCallQuality ?: "DATA_SAVER",
-              )
-            } else {
-              callNoticeDialog = Triple(
-                if (res.code == "INSUFFICIENT_COINS") "More coins needed" else "Could not start call",
-                res.error ?: "Unable to place call right now.",
-                res.code == "INSUFFICIENT_COINS",
-              )
+            try {
+              val res = socketManager.inviteCall(active.conversationId, mode)
+              if (res.ok && res.callId != null && res.roomName != null) {
+                activeCall = ActiveCallSession(
+                  callId = res.callId,
+                  conversationId = active.conversationId,
+                  roomName = res.roomName,
+                  mode = mode,
+                  role = "CALLER",
+                  otherUserId = active.otherUser.id,
+                  otherName = active.otherUser.displayName,
+                  otherPhoto = active.otherUser.photo,
+                  phase = "RINGING",
+                  coinsPerMinute = res.coinsPerMinute,
+                  isPremium = res.isPremium,
+                  coinBalance = res.coinBalance,
+                  initialQuality = me?.preference?.videoCallQuality ?: "DATA_SAVER",
+                )
+              } else {
+                callNoticeDialog = Triple(
+                  if (res.code == "INSUFFICIENT_COINS") "More coins needed" else "Could not start call",
+                  res.error ?: "Unable to place call right now.",
+                  res.code == "INSUFFICIENT_COINS",
+                )
+              }
+            } finally {
+              startingCall = false
             }
           }
         },

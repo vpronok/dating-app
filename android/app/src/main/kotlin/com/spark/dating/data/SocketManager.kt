@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
@@ -465,47 +466,65 @@ class SocketManager(
   }
 
   suspend fun inviteCall(conversationId: String, mode: String): CallInviteResult {
-    val s = socket ?: return CallInviteResult(ok = false, error = "Connecting to real-time server…")
+    val s = socket
+    if (s == null || !s.connected()) {
+      scope.launch { connect() }
+      return CallInviteResult(
+        ok = false,
+        error = "Reconnecting to SparkLovo real-time server. Please tap call again in a moment.",
+      )
+    }
     val payload = JSONObject()
       .put("conversationId", conversationId)
       .put("mode", mode)
-    return suspendCancellableCoroutine { cont ->
-      s.emit("call:invite", payload, Ack { ackArgs ->
-        val obj = ackArgs.firstOrNull() as? JSONObject
-        if (obj == null) {
-          if (cont.isActive) cont.resume(CallInviteResult(ok = false, error = "No server reply"))
-          return@Ack
-        }
-        val bal = if (obj.has("coinBalance") && !obj.isNull("coinBalance")) obj.optInt("coinBalance") else null
-        if (cont.isActive) {
-          cont.resume(
-            CallInviteResult(
-              ok = obj.optBoolean("ok", false),
-              callId = obj.optString("callId").takeIf { it.isNotBlank() && it != "null" },
-              roomName = obj.optString("roomName").takeIf { it.isNotBlank() && it != "null" },
-              coinsPerMinute = obj.optInt("coinsPerMinute", 10),
-              isPremium = obj.optBoolean("isPremium", false),
-              coinBalance = bal,
-              error = obj.optString("error").takeIf { it.isNotBlank() && it != "null" },
-              code = obj.optString("code").takeIf { it.isNotBlank() && it != "null" },
+    return withTimeoutOrNull(8_000L) {
+      suspendCancellableCoroutine { cont ->
+        s.emit("call:invite", payload, Ack { ackArgs ->
+          val obj = ackArgs.firstOrNull() as? JSONObject
+          if (obj == null) {
+            if (cont.isActive) cont.resume(CallInviteResult(ok = false, error = "No server reply"))
+            return@Ack
+          }
+          val bal = if (obj.has("coinBalance") && !obj.isNull("coinBalance")) obj.optInt("coinBalance") else null
+          if (cont.isActive) {
+            cont.resume(
+              CallInviteResult(
+                ok = obj.optBoolean("ok", false),
+                callId = obj.optString("callId").takeIf { it.isNotBlank() && it != "null" },
+                roomName = obj.optString("roomName").takeIf { it.isNotBlank() && it != "null" },
+                coinsPerMinute = obj.optInt("coinsPerMinute", 10),
+                isPremium = obj.optBoolean("isPremium", false),
+                coinBalance = bal,
+                error = obj.optString("error").takeIf { it.isNotBlank() && it != "null" },
+                code = obj.optString("code").takeIf { it.isNotBlank() && it != "null" },
+              )
             )
-          )
-        }
-      })
-    }
+          }
+        })
+      }
+    } ?: CallInviteResult(
+      ok = false,
+      error = "The call server did not respond. Make sure the latest SparkLovo update is deployed and try again.",
+    )
   }
 
   suspend fun acceptCall(callId: String): Pair<Boolean, String?> {
-    val s = socket ?: return false to "Connecting to server…"
-    val payload = JSONObject().put("callId", callId)
-    return suspendCancellableCoroutine { cont ->
-      s.emit("call:accept", payload, Ack { ackArgs ->
-        val obj = ackArgs.firstOrNull() as? JSONObject
-        val ok = obj?.optBoolean("ok", false) ?: false
-        val err = obj?.optString("error")?.takeIf { it.isNotBlank() && it != "null" }
-        if (cont.isActive) cont.resume(ok to err)
-      })
+    val s = socket
+    if (s == null || !s.connected()) {
+      scope.launch { connect() }
+      return false to "Reconnecting to server. Please try again."
     }
+    val payload = JSONObject().put("callId", callId)
+    return withTimeoutOrNull(8_000L) {
+      suspendCancellableCoroutine { cont ->
+        s.emit("call:accept", payload, Ack { ackArgs ->
+          val obj = ackArgs.firstOrNull() as? JSONObject
+          val ok = obj?.optBoolean("ok", false) ?: false
+          val err = obj?.optString("error")?.takeIf { it.isNotBlank() && it != "null" }
+          if (cont.isActive) cont.resume(ok to err)
+        })
+      }
+    } ?: (false to "The call server did not respond in time.")
   }
 
   fun declineCall(callId: String) {

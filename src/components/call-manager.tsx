@@ -414,6 +414,16 @@ export function CallProvider({
       }
       if (activeCallRef.current) return
 
+      let settled = false
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        setNoticeModal({
+          title: "Call server did not respond",
+          body: "Please try again in a moment. Make sure the latest SparkLovo socket server is running.",
+        })
+      }, 8000)
+
       socket.emit(
         "call:invite",
         { conversationId: input.conversationId, mode: input.mode },
@@ -427,6 +437,9 @@ export function CallProvider({
           error?: string
           code?: string
         }) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
           if (!ack?.ok || !ack.callId || !ack.roomName) {
             setNoticeModal({
               title:

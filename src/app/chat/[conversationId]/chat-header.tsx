@@ -234,7 +234,7 @@ export default function ChatHeader({
             title="Voice call (Free for Premium · coins/min standard)"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-pink-50 hover:text-pink-600 disabled:opacity-40"
           >
-            <Phone className="h-4.5 w-4.5" />
+            <Phone className="h-5 w-5" />
           </button>
 
           <button
