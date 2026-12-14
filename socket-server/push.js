@@ -24,40 +24,55 @@ async function getFcmAccessToken() {
     return cachedToken.token
   }
 
-  const privateKey = process.env.FCM_PRIVATE_KEY.replace(/\\n/g, "\n")
-  const now = Math.floor(Date.now() / 1000)
-  const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))
-  const claim = base64url(
-    JSON.stringify({
-      iss: process.env.FCM_CLIENT_EMAIL,
-      scope: "https://www.googleapis.com/auth/firebase.messaging",
-      aud: "https://oauth2.googleapis.com/token",
-      iat: now,
-      exp: now + 3600,
+  try {
+    const privateKey = process.env.FCM_PRIVATE_KEY
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .replace(/\\n/g, "\n")
+    const now = Math.floor(Date.now() / 1000)
+    const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))
+    const claim = base64url(
+      JSON.stringify({
+        iss: process.env.FCM_CLIENT_EMAIL.trim(),
+        scope: "https://www.googleapis.com/auth/firebase.messaging",
+        aud: "https://oauth2.googleapis.com/token",
+        iat: now,
+        exp: now + 3600,
+      })
+    )
+
+    const signer = crypto.createSign("RSA-SHA256")
+    signer.update(`${header}.${claim}`)
+    const assertion = `${header}.${claim}.${base64url(signer.sign(privateKey))}`
+
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion,
+      }),
     })
-  )
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "")
+      console.error("[FCM] OAuth token request failed:", res.status, errText)
+      return null
+    }
+    const body = await res.json()
+    if (!body.access_token) {
+      console.error("[FCM] OAuth token response missing access_token")
+      return null
+    }
 
-  const signer = crypto.createSign("RSA-SHA256")
-  signer.update(`${header}.${claim}`)
-  const assertion = `${header}.${claim}.${base64url(signer.sign(privateKey))}`
-
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion,
-    }),
-  })
-  if (!res.ok) return null
-  const body = await res.json()
-  if (!body.access_token) return null
-
-  cachedToken = {
-    token: body.access_token,
-    expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
+    cachedToken = {
+      token: body.access_token,
+      expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
+    }
+    return cachedToken.token
+  } catch (err) {
+    console.error("[FCM] Failed to mint OAuth access token:", err?.message || err)
+    return null
   }
-  return cachedToken.token
 }
 
 export async function sendOfflineMessagePush(pool, {
@@ -97,26 +112,33 @@ export async function sendOfflineMessagePush(pool, {
                 data: {
                   type: "NEW_MESSAGE",
                   conversationId,
+                  title: senderName || "New message",
+                  body: preview,
                 },
                 android: {
                   priority: "high",
                   notification: {
                     channel_id: "spark_messages",
+                    tag: conversationId,
                   },
                 },
               },
             }),
           })
-          if (res.status === 404 || res.status === 400) {
-            const text = await res.text()
-            if (text.includes("UNREGISTERED") || text.includes("NOT_FOUND")) {
+          if (!res.ok) {
+            const text = await res.text().catch(() => "")
+            console.error("[FCM] Message push failed:", res.status, text)
+            if (
+              (res.status === 404 || res.status === 400) &&
+              (text.includes("UNREGISTERED") || text.includes("NOT_FOUND"))
+            ) {
               await pool.query(`DELETE FROM "DeviceToken" WHERE id = $1`, [
                 device.id,
               ])
             }
           }
-        } catch {
-          // non-blocking
+        } catch (err) {
+          console.error("[FCM] Message push network error:", err?.message || err)
         }
       })
     )
@@ -171,16 +193,20 @@ export async function sendIncomingCallPush(pool, {
               },
             }),
           })
-          if (res.status === 404 || res.status === 400) {
-            const text = await res.text()
-            if (text.includes("UNREGISTERED") || text.includes("NOT_FOUND")) {
+          if (!res.ok) {
+            const text = await res.text().catch(() => "")
+            console.error("[FCM] Call push failed:", res.status, text)
+            if (
+              (res.status === 404 || res.status === 400) &&
+              (text.includes("UNREGISTERED") || text.includes("NOT_FOUND"))
+            ) {
               await pool.query(`DELETE FROM "DeviceToken" WHERE id = $1`, [
                 device.id,
               ])
             }
           }
-        } catch {
-          // non-blocking
+        } catch (err) {
+          console.error("[FCM] Call push network error:", err?.message || err)
         }
       })
     )

@@ -37,9 +37,12 @@ class SparkFirebaseMessagingService : FirebaseMessagingService() {
     val title = remoteMessage.notification?.title ?: data["title"].orEmpty()
     val body = remoteMessage.notification?.body ?: data["body"].orEmpty()
 
+    val socketManager = (application as? SparkApplication)?.container?.socketManager
     when (type) {
       "INCOMING_CALL" -> {
-        (application as? SparkApplication)?.container?.socketManager?.syncPendingCall()
+        val callId = data["callId"].orEmpty()
+        if (socketManager?.isHandlingCallInForeground(callId) == true) return
+        socketManager?.syncPendingCall()
         PushNotificationHelper.showIncomingCallNotification(
           context = applicationContext,
           conversationId = convoId,
@@ -57,6 +60,7 @@ class SparkFirebaseMessagingService : FirebaseMessagingService() {
       }
       else -> {
         if (convoId.isNotBlank()) {
+          if (socketManager?.isViewingConversation(convoId) == true) return
           PushNotificationHelper.showMessageNotification(
             context = applicationContext,
             conversationId = convoId,

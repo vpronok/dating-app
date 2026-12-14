@@ -158,6 +158,19 @@ class SocketManager(
     }
   }
 
+  fun isViewingConversation(conversationId: String): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val isScreenOn = pm?.isInteractive ?: true
+    return appInForeground && isScreenOn && activeConversationId == conversationId
+  }
+
+  fun isHandlingCallInForeground(callId: String): Boolean {
+    if (callId.isBlank()) return false
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val isScreenOn = pm?.isInteractive ?: true
+    return appInForeground && isScreenOn && _pendingIncomingCall.value?.callId == callId
+  }
+
   fun setAppInForeground(inForeground: Boolean) {
     appInForeground = inForeground
     if (inForeground) {

@@ -49,9 +49,11 @@ class MainActivity : ComponentActivity() {
       return
     }
     val convoId = intent?.getStringExtra(PushNotificationHelper.EXTRA_CONVERSATION_ID)
+      ?: intent?.getStringExtra("conversationId")
     if (!convoId.isNullOrBlank()) {
       container.pendingNotificationConvoId.value = convoId
-      intent.removeExtra(PushNotificationHelper.EXTRA_CONVERSATION_ID)
+      intent?.removeExtra(PushNotificationHelper.EXTRA_CONVERSATION_ID)
+      intent?.removeExtra("conversationId")
     }
   }
 

@@ -57,6 +57,11 @@ const subClient = pubClient.duplicate()
 await Promise.all([pubClient.connect(), subClient.connect()])
 io.adapter(createAdapter(pubClient, subClient))
 console.log("Redis adapter connected")
+console.log(
+  isFcmConfigured()
+    ? `FCM push notifications: ENABLED (project: ${process.env.FCM_PROJECT_ID})`
+    : "FCM push notifications: DISABLED (missing FCM_PROJECT_ID / FCM_CLIENT_EMAIL / FCM_PRIVATE_KEY)"
+)
 
 // Clear any stale presence keys from a previous server lifecycle
 for await (const batch of pubClient.scanIterator({ MATCH: "presence:sockets:*" })) {
@@ -662,24 +667,20 @@ io.on("connection", (socket) => {
         message: recipientMessage,
       })
 
-      // If recipient is offline on sockets, send FCM push notification (with redacted preview if free)
+      // Always dispatch FCM push to registered mobile devices (even if a desktop tab is open
+      // or a backgrounded phone socket hasn't timed out yet). Android suppresses duplicates
+      // automatically if the user is actively viewing this chat in the foreground.
       if (isFcmConfigured()) {
-        pubClient
-          .sCard(`presence:sockets:${membership.otherUserId}`)
-          .then(async (onlineSockets) => {
-            if (onlineSockets > 0) return
-            const preview =
-              recipientMessage.type === "IMAGE"
-                ? "Sent a photo"
-                : recipientMessage.content.slice(0, 120)
-            await sendOfflineMessagePush(pool, {
-              recipientId: membership.otherUserId,
-              senderName,
-              conversationId,
-              preview,
-            })
-          })
-          .catch(() => {})
+        const preview =
+          recipientMessage.type === "IMAGE"
+            ? "Sent a photo"
+            : recipientMessage.content.slice(0, 120)
+        sendOfflineMessagePush(pool, {
+          recipientId: membership.otherUserId,
+          senderName,
+          conversationId,
+          preview,
+        }).catch(() => {})
       }
 
       ack?.({ ok: true, message, wallet: walletState })
@@ -783,20 +784,16 @@ io.on("connection", (socket) => {
 
       io.to(`user:${calleeId}`).emit("call:incoming", buildIncomingCallPayload(call))
 
+      // Always dispatch high-priority FCM wake-up push for mobile devices so locked/killed
+      // phones ring immediately even if a web tab is open or a stale socket hasn't timed out.
       if (isFcmConfigured()) {
-        pubClient
-          .sCard(`presence:sockets:${calleeId}`)
-          .then(async (onlineSockets) => {
-            if (onlineSockets > 0) return
-            await sendIncomingCallPush(pool, {
-              recipientId: calleeId,
-              callerName,
-              conversationId,
-              callId,
-              mode: callMode,
-            })
-          })
-          .catch(() => {})
+        sendIncomingCallPush(pool, {
+          recipientId: calleeId,
+          callerName,
+          conversationId,
+          callId,
+          mode: callMode,
+        }).catch(() => {})
       }
 
       ack?.({
