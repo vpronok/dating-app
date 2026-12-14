@@ -2,9 +2,10 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { LocateFixed, MapPin, Video } from "lucide-react"
+import { LocateFixed, MapPin, Monitor, Moon, Sun, Video } from "lucide-react"
 import { GENDER_OPTIONS } from "@/lib/genders"
 import { VIDEO_CALL_QUALITY_OPTIONS, type VideoCallQuality } from "@/lib/livekit"
+import { useTheme, type ThemePreference } from "@/components/theme-provider"
 
 type Pref = {
   minAge: number
@@ -29,6 +30,7 @@ export default function SettingsForm({
   initialLocation: Loc
 }) {
   const router = useRouter()
+  const { theme, setTheme } = useTheme()
   const [minAge, setMinAge] = useState(initialPref?.minAge ?? 18)
   const [maxAge, setMaxAge] = useState(initialPref?.maxAge ?? 99)
   const [maxDistanceKm, setMaxDistanceKm] = useState(
@@ -163,7 +165,52 @@ export default function SettingsForm({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+    <div className="space-y-6">
+      {/* Appearance / Dark Mode Card */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Appearance
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Switch between Light, Dark, or follow your device theme.
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1">
+            {(
+              [
+                { value: "light", label: "Light", icon: Sun },
+                { value: "dark", label: "Dark", icon: Moon },
+                { value: "system", label: "System", icon: Monitor },
+              ] as Array<{
+                value: ThemePreference
+                label: string
+                icon: typeof Sun
+              }>
+            ).map(({ value, label, icon: Icon }) => {
+              const active = theme === value
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setTheme(value)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? "bg-pink-500 text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
       {/* Discovery Preferences Card */}
       <form
         onSubmit={savePrefs}
@@ -403,6 +450,7 @@ export default function SettingsForm({
           </div>
         )}
       </section>
+      </div>
     </div>
   )
 }

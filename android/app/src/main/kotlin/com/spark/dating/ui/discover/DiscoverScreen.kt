@@ -97,6 +97,7 @@ import com.spark.dating.ui.theme.SparkSlate100
 import com.spark.dating.ui.theme.SparkSlate200
 import com.spark.dating.ui.theme.SparkSlate500
 import com.spark.dating.ui.theme.SparkSlate900
+import com.spark.dating.ui.theme.SparkSurface
 import com.spark.dating.ui.theme.SparkViolet
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -413,12 +414,12 @@ fun DiscoverScreen(
           )
         }
       },
-      colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
+      colors = TopAppBarDefaults.topAppBarColors(containerColor = SparkSurface),
     )
 
     // Segmented switcher: Discover | Liked | Passed
     Surface(
-      color = Color.White,
+      color = SparkSurface,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Row(
@@ -535,7 +536,7 @@ fun DiscoverScreen(
           candidates.isEmpty() -> {
             Card(
               shape = RoundedCornerShape(24.dp),
-              colors = CardDefaults.cardColors(containerColor = Color.White),
+              colors = CardDefaults.cardColors(containerColor = SparkSurface),
               elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
               modifier = Modifier.fillMaxWidth(),
             ) {
@@ -942,7 +943,7 @@ private fun HistoryListSection(
     ) {
       Card(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(
@@ -987,7 +988,7 @@ private fun HistoryListSection(
     items(items, key = { it.userId }) { item ->
       Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         border = BorderStroke(1.dp, SparkSlate200),
         modifier = Modifier.fillMaxWidth(),
       ) {

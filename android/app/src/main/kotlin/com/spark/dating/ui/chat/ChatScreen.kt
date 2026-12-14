@@ -110,6 +110,7 @@ import com.spark.dating.ui.theme.SparkSlate100
 import com.spark.dating.ui.theme.SparkSlate200
 import com.spark.dating.ui.theme.SparkSlate500
 import com.spark.dating.ui.theme.SparkSlate900
+import com.spark.dating.ui.theme.SparkSurface
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -445,7 +446,7 @@ fun ChatScreen(
           }
         }
       },
-      colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
+      colors = TopAppBarDefaults.topAppBarColors(containerColor = SparkSurface),
     )
 
     // Slim Monetization / Messaging Status Strip
@@ -597,7 +598,7 @@ fun ChatScreen(
               Row(modifier = Modifier.fillMaxWidth()) {
                 Surface(
                   shape = RoundedCornerShape(18.dp),
-                  color = Color.White,
+                  color = SparkSurface,
                   border = BorderStroke(1.dp, SparkSlate200),
                 ) {
                   Text(
@@ -616,7 +617,7 @@ fun ChatScreen(
 
     // Bottom composer OR read-only paywall upgrade bar
     Surface(
-      color = Color.White,
+      color = SparkSurface,
       shadowElevation = 6.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
@@ -881,7 +882,7 @@ private fun MessageBubble(
     ) {
       Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (callInfo.isMissed) SparkRed.copy(alpha = 0.08f) else Color.White,
+        color = if (callInfo.isMissed) SparkRed.copy(alpha = 0.12f) else SparkSurface,
         border = BorderStroke(
           1.dp,
           if (callInfo.isMissed) SparkRed.copy(alpha = 0.30f) else SparkSlate200,
@@ -960,7 +961,7 @@ private fun MessageBubble(
           bottomStart = if (isMine) 18.dp else 4.dp,
           bottomEnd = if (isMine) 4.dp else 18.dp,
         ),
-        color = if (isMine) SparkPink else Color.White,
+        color = if (isMine) SparkPink else SparkSurface,
         border = if (isMine) null else BorderStroke(1.dp, SparkSlate200),
       ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -1041,7 +1042,7 @@ private fun MessageBubble(
             )
             Spacer(Modifier.width(5.dp))
             Text(
-              "Contact hidden · Tap to unlock in Wallet",
+              "Contact hidden · Tap to unlock in Credit",
               fontSize = 11.sp,
               fontWeight = FontWeight.SemiBold,
               color = SparkSlate900,

@@ -94,6 +94,7 @@ import com.spark.dating.ui.theme.SparkSlate100
 import com.spark.dating.ui.theme.SparkSlate200
 import com.spark.dating.ui.theme.SparkSlate500
 import com.spark.dating.ui.theme.SparkSlate900
+import com.spark.dating.ui.theme.SparkSurface
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Calendar
@@ -275,7 +276,7 @@ fun ProfileScreen(
           fontWeight = FontWeight.Bold,
         )
       },
-      colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
+      colors = TopAppBarDefaults.topAppBarColors(containerColor = SparkSurface),
       actions = {
         if (isOnboarding) {
           if (onSignOut != null) {
@@ -350,7 +351,7 @@ fun ProfileScreen(
       // Live Profile Hero Card
       Card(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier.fillMaxWidth(),
       ) {
@@ -425,7 +426,7 @@ fun ProfileScreen(
       // Photo Manager Grid
       Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -556,7 +557,7 @@ fun ProfileScreen(
       // Selfie Verification Card
       Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -614,7 +615,7 @@ fun ProfileScreen(
       // Profile Form Card
       Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

@@ -80,6 +80,7 @@ import com.spark.dating.ui.theme.SparkSky
 import com.spark.dating.ui.theme.SparkSlate200
 import com.spark.dating.ui.theme.SparkSlate500
 import com.spark.dating.ui.theme.SparkSlate900
+import com.spark.dating.ui.theme.SparkSurface
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -175,7 +176,7 @@ fun MatchesScreen(
           Icon(Icons.Filled.Refresh, contentDescription = "Refresh Matches", tint = SparkSlate500)
         }
       },
-      colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
+      colors = TopAppBarDefaults.topAppBarColors(containerColor = SparkSurface),
     )
 
     if (error != null) {
@@ -210,7 +211,7 @@ fun MatchesScreen(
         ) {
           Card(
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = SparkSurface),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
             modifier = Modifier.fillMaxWidth(),
           ) {
@@ -294,7 +295,7 @@ private fun MatchRowCard(
 ) {
   Card(
     shape = RoundedCornerShape(18.dp),
-    colors = CardDefaults.cardColors(containerColor = Color.White),
+    colors = CardDefaults.cardColors(containerColor = SparkSurface),
     border = BorderStroke(
       width = 1.dp,
       color = if (unreadCount > 0) SparkPink.copy(alpha = 0.35f) else SparkSlate200,

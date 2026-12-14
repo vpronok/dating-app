@@ -24,8 +24,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,6 +76,7 @@ import com.spark.dating.ui.theme.SparkPinkSoft
 import com.spark.dating.ui.theme.SparkRed
 import com.spark.dating.ui.theme.SparkSlate500
 import com.spark.dating.ui.theme.SparkSlate900
+import com.spark.dating.ui.theme.SparkSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlin.math.roundToInt
@@ -97,6 +101,8 @@ fun SettingsScreen(
   repository: SparkRepository,
   initialPreference: PreferenceDto?,
   initialProfile: ProfileDto?,
+  themeMode: String = "SYSTEM",
+  onThemeModeChange: (String) -> Unit = {},
   onBack: () -> Unit,
   onSignedOut: () -> Unit,
   onUpdated: () -> Unit,
@@ -178,11 +184,11 @@ fun SettingsScreen(
       .background(SparkBg),
   ) {
     TopAppBar(
-      title = { Text("Settings", fontWeight = FontWeight.Bold) },
-      colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
+      title = { Text("Settings", fontWeight = FontWeight.Bold, color = SparkSlate900) },
+      colors = TopAppBarDefaults.topAppBarColors(containerColor = SparkSurface),
       navigationIcon = {
         IconButton(onClick = onBack) {
-          Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+          Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SparkSlate900)
         }
       },
     )
@@ -210,10 +216,52 @@ fun SettingsScreen(
         }
       }
 
+      // Appearance (Light / Dark / System)
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("Appearance", fontWeight = FontWeight.Bold, color = SparkSlate900)
+          Text(
+            "Choose Light, Dark, or follow your phone's system theme.",
+            style = MaterialTheme.typography.bodySmall,
+            color = SparkSlate500,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            listOf(
+              Triple("LIGHT", "Light", Icons.Filled.LightMode),
+              Triple("DARK", "Dark", Icons.Filled.DarkMode),
+              Triple("SYSTEM", "System", Icons.Filled.PhoneAndroid),
+            ).forEach { (key, label, icon) ->
+              val selected = themeMode == key
+              FilterChip(
+                selected = selected,
+                onClick = { onThemeModeChange(key) },
+                label = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                leadingIcon = {
+                  Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = SparkPinkSoft,
+                  selectedLabelColor = SparkPink,
+                  selectedLeadingIconColor = SparkPink,
+                ),
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+        }
+      }
+
       // Discovery Preferences
       Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -365,7 +413,7 @@ fun SettingsScreen(
       // Location Card
       Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -397,7 +445,7 @@ fun SettingsScreen(
               )
             },
             enabled = !busy,
-            colors = ButtonDefaults.buttonColors(containerColor = SparkSlate900),
+            colors = ButtonDefaults.buttonColors(containerColor = SparkPink, contentColor = Color.White),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
               .fillMaxWidth()
@@ -413,7 +461,7 @@ fun SettingsScreen(
       // Account Card (Sign Out & Delete Account)
       Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

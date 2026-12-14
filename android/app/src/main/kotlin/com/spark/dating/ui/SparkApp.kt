@@ -69,13 +69,14 @@ import com.spark.dating.ui.theme.SparkBg
 import com.spark.dating.ui.theme.SparkPink
 import com.spark.dating.ui.theme.SparkPinkSoft
 import com.spark.dating.ui.theme.SparkSlate500
+import com.spark.dating.ui.theme.SparkSurface
 import com.spark.dating.ui.wallet.WalletScreen
 import kotlinx.coroutines.launch
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
   DISCOVER("Discover", Icons.Filled.Explore),
   MATCHES("Matches", Icons.Filled.ChatBubble),
-  WALLET("Wallet", Icons.Filled.AccountBalanceWallet),
+  WALLET("Credit", Icons.Filled.AccountBalanceWallet),
   PROFILE("Profile", Icons.Filled.Person),
 }
 
@@ -474,7 +475,7 @@ fun SparkApp(container: AppContainer) {
             },
             colors = ButtonDefaults.buttonColors(containerColor = SparkPink),
           ) {
-            Text("Open Wallet")
+            Text("Open Credit")
           }
         } else {
           Button(
@@ -563,6 +564,10 @@ fun SparkApp(container: AppContainer) {
         repository = repository,
         initialPreference = me?.preference,
         initialProfile = me?.profile,
+        themeMode = sessionState?.themeMode ?: "SYSTEM",
+        onThemeModeChange = { next ->
+          scope.launch { container.sessionStore.saveThemeMode(next) }
+        },
         onBack = { overlay = ActiveOverlay.None },
         onSignedOut = {
           overlay = ActiveOverlay.None
@@ -580,7 +585,7 @@ fun SparkApp(container: AppContainer) {
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
     bottomBar = {
       NavigationBar(
-        containerColor = Color.White,
+        containerColor = SparkSurface,
         tonalElevation = 4.dp,
       ) {
         MainTab.entries.forEach { tab ->

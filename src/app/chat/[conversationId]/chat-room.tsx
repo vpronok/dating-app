@@ -478,7 +478,7 @@ export default function ChatRoom({
           href="/wallet"
           className="font-semibold text-pink-600 hover:text-pink-700"
         >
-          {wallet.isPremium ? "Wallet" : "Top up / Upgrade"}
+          {wallet.isPremium ? "Credit" : "Recharge"}
         </Link>
       </div>
 

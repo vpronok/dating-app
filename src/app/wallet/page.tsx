@@ -103,10 +103,10 @@ export default async function WalletPage({
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-6">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            Wallet &amp; Upgrades
+            Credit
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Top up coins for messaging, Super Likes, and Boosts, or unlock unlimited messaging with Monthly Premium.
+            Manage your credit balance, profile boosts, and unlimited Monthly Premium.
           </p>
         </div>
 

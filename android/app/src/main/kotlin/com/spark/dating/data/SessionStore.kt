@@ -18,6 +18,7 @@ data class StoredSession(
   val email: String? = null,
   val deviceId: String = "",
   val fcmToken: String? = null,
+  val themeMode: String = "SYSTEM", // "SYSTEM" | "LIGHT" | "DARK"
 ) {
   val isLoggedIn: Boolean get() = !accessToken.isNullOrBlank() && !refreshToken.isNullOrBlank()
 }
@@ -29,6 +30,7 @@ class SessionStore(private val context: Context) {
   private val keyEmail = stringPreferencesKey("user_email")
   private val keyDeviceId = stringPreferencesKey("device_id")
   private val keyFcmToken = stringPreferencesKey("fcm_token")
+  private val keyThemeMode = stringPreferencesKey("theme_mode")
 
   val sessionFlow: Flow<StoredSession> = context.sparkDataStore.data.map { prefs ->
     StoredSession(
@@ -38,6 +40,7 @@ class SessionStore(private val context: Context) {
       email = prefs[keyEmail],
       deviceId = prefs[keyDeviceId].orEmpty(),
       fcmToken = prefs[keyFcmToken],
+      themeMode = prefs[keyThemeMode] ?: "SYSTEM",
     )
   }
 
@@ -67,6 +70,11 @@ class SessionStore(private val context: Context) {
 
   suspend fun saveFcmToken(token: String) {
     context.sparkDataStore.edit { it[keyFcmToken] = token }
+  }
+
+  suspend fun saveThemeMode(mode: String) {
+    val safe = if (mode in listOf("LIGHT", "DARK", "SYSTEM")) mode else "SYSTEM"
+    context.sparkDataStore.edit { it[keyThemeMode] = safe }
   }
 
   suspend fun clearAuth() {

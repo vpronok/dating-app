@@ -74,6 +74,7 @@ import com.spark.dating.ui.theme.SparkRose
 import com.spark.dating.ui.theme.SparkSlate200
 import com.spark.dating.ui.theme.SparkSlate500
 import com.spark.dating.ui.theme.SparkSlate900
+import com.spark.dating.ui.theme.SparkSurface
 import kotlinx.coroutines.launch
 
 @Composable
@@ -155,7 +156,7 @@ fun AuthScreen(
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(Brush.verticalGradient(listOf(SparkPinkSoft, Color.White, SparkBg)))
+      .background(Brush.verticalGradient(listOf(SparkPinkSoft, SparkSurface, SparkBg)))
       .statusBarsPadding()
       .navigationBarsPadding()
       .imePadding()
@@ -171,7 +172,7 @@ fun AuthScreen(
       Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
       ) {
         if (pendingVerificationEmail != null) {

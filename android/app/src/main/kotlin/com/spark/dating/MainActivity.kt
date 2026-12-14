@@ -9,9 +9,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.spark.dating.push.PushNotificationHelper
 import com.spark.dating.ui.SparkApp
@@ -88,14 +92,28 @@ class MainActivity : ComponentActivity() {
     val container = (application as SparkApplication).container
     handleNotificationIntent(intent)
 
-    // Always use light system bar styling (dark clock/battery/network icons) on our light theme,
-    // even if the user's phone is in OS Dark Mode.
-    enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-    )
     setContent {
-      SparkTheme {
+      val session by container.sessionStore.sessionFlow.collectAsState(initial = null)
+      val systemDark = isSystemInDarkTheme()
+      val isDark = when (session?.themeMode) {
+        "DARK" -> true
+        "LIGHT" -> false
+        else -> systemDark
+      }
+
+      LaunchedEffect(isDark) {
+        val barStyle = if (isDark) {
+          SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+          SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(
+          statusBarStyle = barStyle,
+          navigationBarStyle = barStyle,
+        )
+      }
+
+      SparkTheme(darkTheme = isDark) {
         Surface(
           modifier = Modifier.fillMaxSize(),
           color = MaterialTheme.colorScheme.background,

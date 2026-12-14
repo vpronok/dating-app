@@ -1496,7 +1496,7 @@ fun ActiveCallScreen(
               Icon(
                 if (speakerOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.Filled.Hearing,
                 contentDescription = if (speakerOn) "Speaker On" else "Earpiece",
-                tint = if (speakerOn) SparkSlate900 else Color.White,
+                tint = if (speakerOn) Color(0xFF0F172A) else Color.White,
                 modifier = Modifier.size(22.dp),
               )
             }
