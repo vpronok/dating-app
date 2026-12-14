@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { createPortal } from "react-dom"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import type { Socket } from "socket.io-client"
@@ -128,6 +129,7 @@ export function CallProvider({
   children: React.ReactNode
 }) {
   const router = useRouter()
+  const [mounted, setMounted] = useState(false)
   const [incoming, setIncoming] = useState<IncomingCall | null>(null)
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null)
   const [quality, setQuality] = useState<VideoCallQuality>("DATA_SAVER")
@@ -137,10 +139,11 @@ export function CallProvider({
   const [micMuted, setMicMuted] = useState(false)
   const [camEnabled, setCamEnabled] = useState(true)
   const [remoteHasVideo, setRemoteHasVideo] = useState(false)
+  const [remoteDims, setRemoteDims] = useState<{ w: number; h: number } | null>(null)
   const [remoteRes, setRemoteRes] = useState<string | null>(null)
   const [localRes, setLocalRes] = useState<string | null>(null)
   const [layoutMode, setLayoutMode] = useState<"grid" | "spotlight">("grid")
-  const [videoFitContain, setVideoFitContain] = useState(false)
+  const [fitOverride, setFitOverride] = useState<"auto" | "contain" | "cover">("auto")
   const [localSpeaking, setLocalSpeaking] = useState(false)
   const [remoteSpeaking, setRemoteSpeaking] = useState(false)
   const [elapsedSec, setElapsedSec] = useState(0)
@@ -160,6 +163,10 @@ export function CallProvider({
   const activeCallRef = useRef<ActiveCallState | null>(null)
   const qualityRef = useRef<VideoCallQuality>("DATA_SAVER")
   const peerDisconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
 
   useEffect(() => {
     activeCallRef.current = activeCall
@@ -185,8 +192,10 @@ export function CallProvider({
       roomRef.current = null
     }
     setRemoteHasVideo(false)
+    setRemoteDims(null)
     setRemoteRes(null)
     setLocalRes(null)
+    setFitOverride("auto")
     setLocalSpeaking(false)
     setRemoteSpeaking(false)
     setMicMuted(false)
@@ -270,13 +279,16 @@ export function CallProvider({
     return () => clearInterval(t)
   }, [activeCall?.phase])
 
-  // Lock page scrolling completely while in an active call
+  // Lock both <html> and <body> scrolling completely while in an active call
   useEffect(() => {
     if (!activeCall) return
-    const prev = document.body.style.overflow
+    const prevHtmlOverflow = document.documentElement.style.overflow
+    const prevBodyOverflow = document.body.style.overflow
+    document.documentElement.style.overflow = "hidden"
     document.body.style.overflow = "hidden"
     return () => {
-      document.body.style.overflow = prev
+      document.documentElement.style.overflow = prevHtmlOverflow
+      document.body.style.overflow = prevBodyOverflow
     }
   }, [activeCall])
 
@@ -899,16 +911,27 @@ export function CallProvider({
   const showSplitGrid =
     layoutMode === "grid" && activeCall?.phase === "CONNECTED"
 
-  return (
-    <CallContext.Provider value={value}>
-      {children}
+  const isRemotePortrait = Boolean(remoteDims && remoteDims.h > remoteDims.w)
+  const useContainForRemote =
+    fitOverride === "contain" || (fitOverride === "auto" && isRemotePortrait)
 
+  const overlays = (
+    <>
       {/* Hidden audio element for remote voice */}
       <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
       {/* Incoming Call Modal */}
       {incoming && !activeCall && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            width: "100vw",
+            height: "100dvh",
+            zIndex: 9999,
+          }}
+          className="flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+        >
           <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-white/10 bg-[#202124] p-7 text-center text-white shadow-2xl">
             <div className="mx-auto mb-5 inline-flex items-center gap-1.5 rounded-full bg-pink-500/15 px-3.5 py-1 text-xs font-semibold text-pink-300">
               <PhoneIncoming className="h-3.5 w-3.5 animate-pulse" />
@@ -989,9 +1012,25 @@ export function CallProvider({
         </div>
       )}
 
-      {/* Active / Ringing Call Fullscreen — Locked 100% Inside One Browser Viewport (Zero Scroll) */}
+      {/* Active / Ringing Call Fullscreen — Portaled to document.body, Strictly 100vw x 100dvh, Zero Scroll */}
       {activeCall && (
-        <div className="fixed inset-0 z-[100] flex h-screen max-h-dvh w-screen flex-col overflow-hidden bg-[#202124] text-white select-none">
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: "100vw",
+            height: "100dvh",
+            maxHeight: "100dvh",
+            overflow: "hidden",
+            zIndex: 9999,
+            display: "flex",
+            flexDirection: "column",
+          }}
+          className="bg-[#18191C] text-white select-none"
+        >
           {/* Minimal 48px Header Strip */}
           <header className="flex h-12 shrink-0 items-center justify-between px-4 sm:px-6">
             <div className="flex items-center gap-2.5 text-xs text-[#BDC1C6]">
@@ -1032,7 +1071,7 @@ export function CallProvider({
 
           {/* Banners (low balance / mic warning / partner disconnected) */}
           {(partnerStatusBanner || lowBalanceWarning || mediaWarning) && (
-            <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-4 pb-2">
+            <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-4 pb-1.5">
               {partnerStatusBanner && (
                 <div className="inline-flex items-center gap-2 rounded-full bg-[#3C4043] px-3.5 py-1 text-xs font-medium text-white">
                   <span className="h-2 w-2 animate-pulse rounded-full bg-[#EA4335]" />
@@ -1053,18 +1092,28 @@ export function CallProvider({
             </div>
           )}
 
-          {/* Main Video Stage — Strictly Constrained to Remaining Viewport Height */}
-          <main className="relative min-h-0 flex-1 overflow-hidden px-3 py-2 sm:px-6 sm:py-3">
+          {/* Main Video Stage — Strictly Bounded Inside Remaining Viewport */}
+          <main
+            style={{ flex: "1 1 0%", minHeight: 0, overflow: "hidden" }}
+            className="relative flex items-center justify-center px-4 py-2 sm:px-6 sm:py-3"
+          >
             <div
+              style={{
+                height: "100%",
+                maxHeight: "100%",
+                width: "100%",
+                minHeight: 0,
+              }}
               className={
                 showSplitGrid
-                  ? "mx-auto grid h-full min-h-0 w-full max-w-7xl grid-cols-1 grid-rows-[minmax(0,1fr)] gap-3 md:grid-cols-2 md:gap-4"
-                  : "relative mx-auto h-full min-h-0 w-full max-w-6xl"
+                  ? "mx-auto grid max-w-6xl grid-cols-1 grid-rows-[minmax(0,1fr)] items-center gap-3 md:grid-cols-2 md:gap-5"
+                  : "relative mx-auto flex max-w-5xl items-center justify-center"
               }
             >
               {/* Tile 1: Partner Video / Avatar Tile */}
               <div
-                className={`relative flex h-full min-h-0 w-full min-w-0 items-center justify-center overflow-hidden rounded-2xl bg-[#2C2E33] transition-shadow ${
+                style={{ minHeight: 0, minWidth: 0 }}
+                className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-[#111215] transition-shadow ${
                   remoteSpeaking
                     ? "ring-2 ring-emerald-400"
                     : "ring-1 ring-white/10"
@@ -1076,15 +1125,27 @@ export function CallProvider({
                   playsInline
                   onLoadedMetadata={(e) => {
                     const v = e.currentTarget
-                    setRemoteRes(formatResLabel(v.videoWidth, v.videoHeight))
+                    if (v.videoWidth && v.videoHeight) {
+                      setRemoteDims({ w: v.videoWidth, h: v.videoHeight })
+                      setRemoteRes(formatResLabel(v.videoWidth, v.videoHeight))
+                    }
                   }}
                   onResize={(e) => {
                     const v = e.currentTarget
-                    setRemoteRes(formatResLabel(v.videoWidth, v.videoHeight))
+                    if (v.videoWidth && v.videoHeight) {
+                      setRemoteDims({ w: v.videoWidth, h: v.videoHeight })
+                      setRemoteRes(formatResLabel(v.videoWidth, v.videoHeight))
+                    }
                   }}
-                  className={`absolute inset-0 h-full w-full ${
-                    videoFitContain ? "object-contain bg-black" : "object-cover"
-                  } ${remoteHasVideo ? "block" : "hidden"}`}
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: useContainForRemote ? "contain" : "cover",
+                    objectPosition: "center center",
+                  }}
+                  className={remoteHasVideo ? "block" : "hidden"}
                 />
 
                 {!remoteHasVideo && (
@@ -1121,7 +1182,7 @@ export function CallProvider({
                 )}
 
                 {/* Partner Tile Name & Live Quality Badge */}
-                <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-lg bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-lg bg-black/60 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
                   <span>{activeCall.otherName}</span>
                   {remoteRes && remoteHasVideo && (
                     <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
@@ -1131,17 +1192,18 @@ export function CallProvider({
                 </div>
               </div>
 
-              {/* Tile 2: Local "You" Tile (Equal Side-by-Side Tile in Grid, or Floating PiP in Spotlight) */}
+              {/* Tile 2: Local "You" Tile (Balanced Side-by-Side Tile in Grid, or Floating PiP in Spotlight) */}
               {activeCall.phase === "CONNECTED" && (
                 <div
+                  style={{ minHeight: 0, minWidth: 0 }}
                   className={
                     showSplitGrid
-                      ? `relative hidden h-full min-h-0 w-full min-w-0 items-center justify-center overflow-hidden rounded-2xl bg-[#2C2E33] md:flex ${
+                      ? `relative hidden h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-[#111215] md:flex ${
                           localSpeaking
                             ? "ring-2 ring-emerald-400"
                             : "ring-1 ring-white/10"
                         }`
-                      : `absolute bottom-3 right-3 z-10 flex h-36 w-24 items-center justify-center overflow-hidden rounded-xl bg-[#2C2E33] shadow-2xl sm:bottom-4 sm:right-4 sm:h-36 sm:w-60 ${
+                      : `absolute bottom-3 right-3 z-10 flex h-36 w-24 items-center justify-center overflow-hidden rounded-xl bg-[#111215] shadow-2xl sm:bottom-4 sm:right-4 sm:h-36 sm:w-60 ${
                           localSpeaking
                             ? "ring-2 ring-emerald-400"
                             : "ring-1 ring-white/20"
@@ -1161,14 +1223,21 @@ export function CallProvider({
                       const v = e.currentTarget
                       setLocalRes(formatResLabel(v.videoWidth, v.videoHeight))
                     }}
-                    className={`absolute inset-0 h-full w-full -scale-x-100 object-cover ${
-                      camEnabled ? "block" : "hidden"
-                    }`}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "contain",
+                      objectPosition: "center center",
+                      transform: "scaleX(-1)",
+                    }}
+                    className={camEnabled ? "block" : "hidden"}
                   />
 
                   {!camEnabled && (
                     <div className="flex flex-col items-center gap-2 text-center">
-                      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#3C4043] text-slate-300 sm:h-20 sm:w-20">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#2C2E33] text-slate-300 sm:h-20 sm:w-20">
                         <VideoOff className="h-6 w-6 sm:h-8 sm:w-8" />
                       </div>
                       <span className="hidden text-xs text-[#9AA0A6] sm:inline">
@@ -1177,7 +1246,7 @@ export function CallProvider({
                     </div>
                   )}
 
-                  <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5 rounded-lg bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                  <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5 rounded-lg bg-black/60 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
                     <span>You</span>
                     {micMuted && <MicOff className="h-3 w-3 text-[#EA4335]" />}
                     {localRes && camEnabled && (
@@ -1315,11 +1384,17 @@ export function CallProvider({
               {remoteHasVideo && (
                 <button
                   type="button"
-                  onClick={() => setVideoFitContain((v) => !v)}
-                  title={videoFitContain ? "Crop to fill tile" : "Fit full frame"}
+                  onClick={() =>
+                    setFitOverride((prev) =>
+                      prev === "cover" || (prev === "auto" && !isRemotePortrait)
+                        ? "contain"
+                        : "cover"
+                    )
+                  }
+                  title={useContainForRemote ? "Zoom to fill tile" : "Fit full frame"}
                   className="flex h-12 w-12 items-center justify-center rounded-full bg-[#3C4043] text-white transition hover:bg-[#4A4E52]"
                 >
-                  {videoFitContain ? (
+                  {useContainForRemote ? (
                     <Maximize2 className="h-5 w-5" />
                   ) : (
                     <Minimize2 className="h-5 w-5" />
@@ -1351,7 +1426,7 @@ export function CallProvider({
             </div>
           </footer>
 
-          {/* In-App Report & Block Modal (No Browser confirm()) */}
+          {/* In-App Report & Block Modal */}
           {showSafetyConfirm && (
             <div
               onClick={() => setShowSafetyConfirm(false)}
@@ -1394,7 +1469,8 @@ export function CallProvider({
       {noticeModal && (
         <div
           onClick={() => setNoticeModal(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          style={{ position: "fixed", inset: 0, zIndex: 10000 }}
+          className="flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1426,6 +1502,13 @@ export function CallProvider({
           </div>
         </div>
       )}
+    </>
+  )
+
+  return (
+    <CallContext.Provider value={value}>
+      {children}
+      {mounted ? createPortal(overlays, document.body) : null}
     </CallContext.Provider>
   )
 }
