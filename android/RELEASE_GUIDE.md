@@ -1,6 +1,6 @@
 # SparkLovo Android — Production & Google Play Release Guide
 
-The SparkLovo Android app (`com.spark.dating`) is configured by default to connect to your live production backend:
+The SparkLovo Android app (`com.sparklovo.app`) is configured by default to connect to your live production backend:
 - **API:** `https://sparklovo.com`
 - **Real-time Socket.io:** `https://ws.sparklovo.com`
 
@@ -10,7 +10,7 @@ The SparkLovo Android app (`com.spark.dating`) is configured by default to conne
 Everything in Kotlin (`SparkFirebaseMessagingService.kt`) and the backend (`src/lib/push/fcm.ts` + `socket-server/push.js`) is already wired. To activate background/killed-app pushes:
 
 1. Create a free Firebase project at [console.firebase.google.com](https://console.firebase.google.com).
-2. Add an Android app with package name **`com.spark.dating`**.
+2. Add an Android app with package name **`com.sparklovo.app`**.
 3. Download **`google-services.json`** and place it at:
    ```
    android/app/google-services.json
@@ -70,7 +70,7 @@ In **Google Play Console → Monetize → Products**, create these exact Product
 
 Then in Google Cloud / Play Console (**Users & permissions**), grant a Service Account **View financial data** / **Manage orders** permissions and add to `/var/www/spark/.env`:
 ```env
-GOOGLE_PLAY_PACKAGE_NAME="com.spark.dating"
+GOOGLE_PLAY_PACKAGE_NAME="com.sparklovo.app"
 GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL="<service-account>@<project>.iam.gserviceaccount.com"
 GOOGLE_PLAY_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
 ```

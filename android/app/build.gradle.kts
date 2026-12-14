@@ -29,7 +29,7 @@ android {
   compileSdk = 36
 
   defaultConfig {
-    applicationId = "com.spark.dating"
+    applicationId = "com.sparklovo.app"
     minSdk = 26
     targetSdk = 35
     versionCode = 1
