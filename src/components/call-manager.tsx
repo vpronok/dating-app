@@ -142,7 +142,7 @@ export function CallProvider({
   const [remoteDims, setRemoteDims] = useState<{ w: number; h: number } | null>(null)
   const [remoteRes, setRemoteRes] = useState<string | null>(null)
   const [localRes, setLocalRes] = useState<string | null>(null)
-  const [layoutMode, setLayoutMode] = useState<"grid" | "spotlight">("grid")
+  const [layoutMode, setLayoutMode] = useState<"grid" | "spotlight">("spotlight")
   const [fitOverride, setFitOverride] = useState<"auto" | "contain" | "cover">("auto")
   const [localSpeaking, setLocalSpeaking] = useState(false)
   const [remoteSpeaking, setRemoteSpeaking] = useState(false)
