@@ -108,10 +108,13 @@ import io.livekit.android.room.participant.VideoTrackPublishDefaults
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
+import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoEncoding
+import io.livekit.android.room.track.VideoPreset
 import io.livekit.android.room.track.VideoPreset169
+import io.livekit.android.room.track.VideoQuality
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -151,6 +154,9 @@ private data class VideoQualityPreset(
   val description: String,
   val capture: VideoCaptureParameter?,
   val encoding: VideoEncoding?,
+  val simulcast: Boolean,
+  val simulcastLayers: List<VideoPreset>,
+  val receiveQuality: VideoQuality?,
 )
 
 private val QUALITY_PRESETS = listOf(
@@ -159,32 +165,44 @@ private val QUALITY_PRESETS = listOf(
     shortLabel = "360p",
     label = "Data Saver (360p)",
     description = "Default · Low mobile data (~2.5 MB/min)",
-    capture = VideoPreset169.H360.capture,
-    encoding = VideoEncoding(300_000, 20),
+    capture = VideoCaptureParameter(640, 360, 20, adaptOutputToDimensions = true),
+    encoding = VideoEncoding(250_000, 20),
+    simulcast = false,
+    simulcastLayers = emptyList(),
+    receiveQuality = VideoQuality.LOW,
   ),
   VideoQualityPreset(
     key = "STANDARD",
-    shortLabel = "480p",
+    shortLabel = "540p",
     label = "Standard (540p)",
     description = "Balanced clarity & data (~5 MB/min)",
-    capture = VideoPreset169.H540.capture,
+    capture = VideoCaptureParameter(960, 540, 24, adaptOutputToDimensions = true),
     encoding = VideoEncoding(700_000, 24),
+    simulcast = true,
+    simulcastLayers = listOf(VideoPreset169.H180, VideoPreset169.H360),
+    receiveQuality = VideoQuality.MEDIUM,
   ),
   VideoQualityPreset(
     key = "HD",
     shortLabel = "720p",
     label = "High Quality (720p)",
     description = "Crisp HD — best on Wi-Fi",
-    capture = VideoPreset169.H720.capture,
+    capture = VideoCaptureParameter(1280, 720, 30, adaptOutputToDimensions = true),
     encoding = VideoEncoding(1_500_000, 30),
+    simulcast = true,
+    simulcastLayers = listOf(VideoPreset169.H360, VideoPreset169.H540),
+    receiveQuality = VideoQuality.HIGH,
   ),
   VideoQualityPreset(
     key = "AUDIO_ONLY",
     shortLabel = "Audio",
     label = "Audio Only",
-    description = "Minimal data · Camera off",
+    description = "Minimal data · Video off (send & receive)",
     capture = null,
     encoding = null,
+    simulcast = false,
+    simulcastLayers = emptyList(),
+    receiveQuality = null,
   ),
 )
 
@@ -228,7 +246,8 @@ private fun setSpeakerOutput(context: Context, room: Room?, speakerOn: Boolean) 
   }
 }
 
-private fun findRemoteVideoTrack(room: Room): VideoTrack? {
+private fun findRemoteVideoTrack(room: Room, qualityKey: String): VideoTrack? {
+  if (qualityKey == "AUDIO_ONLY") return null
   for (participant in room.remoteParticipants.values) {
     for ((pub, track) in participant.videoTrackPublications) {
       if (!pub.muted && track is VideoTrack) {
@@ -241,6 +260,26 @@ private fun findRemoteVideoTrack(room: Room): VideoTrack? {
     }
   }
   return null
+}
+
+private fun applyRemoteReceiveQuality(room: Room, presetKey: String) {
+  val preset = presetFor(presetKey)
+  for (participant in room.remoteParticipants.values) {
+    for ((pub, _) in participant.videoTrackPublications) {
+      val remotePub = pub as? RemoteTrackPublication ?: continue
+      runCatching {
+        if (preset.receiveQuality == null || preset.capture == null) {
+          remotePub.setEnabled(false)
+        } else {
+          remotePub.setEnabled(true)
+          remotePub.setVideoQuality(preset.receiveQuality)
+          remotePub.setVideoDimensions(
+            Track.Dimensions(preset.capture.width, preset.capture.height)
+          )
+        }
+      }
+    }
+  }
 }
 
 @Composable
@@ -604,21 +643,24 @@ fun ActiveCallScreen(
   }
 
   /**
-   * Crash-proof camera quality switching on Android:
-   * Uses hardware-standard LiveKit VideoPreset169 presets, cleanly detaches TextureViewRenderer
-   * first, updates room capture & publish defaults, and cleanly restarts camera publication.
+   * Crash-proof two-way video quality switching on Android:
+   * 1) Updates INCOMING remote video track quality/dimensions (or disables download in AUDIO_ONLY)
+   * 2) Safely detaches TextureViewRenderer, updates Room capture + publish defaults (incl. simulcast),
+   *    and republishes camera cleanly without Camera2 restartTrack races.
    */
   fun applyCameraPresetSafely(targetRoom: Room, presetKey: String) {
     if (switchingQuality) return
     val preset = presetFor(presetKey)
     switchingQuality = true
+    quality = preset.key
+    applyRemoteReceiveQuality(targetRoom, preset.key)
     scope.launch {
       try {
         if (preset.capture == null || preset.encoding == null) {
           localVideoTrack = null
+          remoteVideoTrack = null
           runCatching { targetRoom.localParticipant.setCameraEnabled(false) }
           camEnabled = false
-          quality = "AUDIO_ONLY"
           return@launch
         }
 
@@ -637,15 +679,17 @@ fun ActiveCallScreen(
         )
         targetRoom.videoTrackPublishDefaults = VideoTrackPublishDefaults(
           videoEncoding = preset.encoding,
+          simulcast = preset.simulcast,
+          simulcastLayers = preset.simulcastLayers,
         )
 
         targetRoom.localParticipant.setCameraEnabled(true)
         camEnabled = true
-        quality = preset.key
         mediaNotice = null
 
         val pub = targetRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)
         localVideoTrack = pub?.track as? LocalVideoTrack
+        remoteVideoTrack = findRemoteVideoTrack(targetRoom, preset.key)
 
         speakerOn = true
         setSpeakerOutput(context, targetRoom, true)
@@ -742,21 +786,26 @@ fun ActiveCallScreen(
               preset.key != "AUDIO_ONLY" &&
               ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
-            val captureParams = preset.capture ?: VideoPreset169.H360.capture
-            val encoding = preset.encoding ?: VideoEncoding(300_000, 20)
+            val captureParams = preset.capture ?: VideoCaptureParameter(640, 360, 20, adaptOutputToDimensions = true)
+            val encoding = preset.encoding ?: VideoEncoding(250_000, 20)
 
             statusNote = "3/4 Initializing call engine…"
             delay(32)
+            // adaptiveStream = false so manual 360p / 540p / 720p / Audio selections are strictly honored
             val lkRoom = LiveKit.create(
               appContext = context.applicationContext,
               options = RoomOptions(
-                adaptiveStream = true,
+                adaptiveStream = false,
                 dynacast = true,
                 videoTrackCaptureDefaults = LocalVideoTrackOptions(
                   position = CameraPosition.FRONT,
                   captureParams = captureParams,
                 ),
-                videoTrackPublishDefaults = VideoTrackPublishDefaults(videoEncoding = encoding),
+                videoTrackPublishDefaults = VideoTrackPublishDefaults(
+                  videoEncoding = encoding,
+                  simulcast = preset.simulcast,
+                  simulcastLayers = preset.simulcastLayers,
+                ),
               ),
             )
             room = lkRoom
@@ -771,22 +820,25 @@ fun ActiveCallScreen(
                   is RoomEvent.TrackSubscribed -> {
                     val t = event.track
                     if (t is VideoTrack) {
-                      remoteVideoTrack = t
+                      applyRemoteReceiveQuality(lkRoom, quality)
+                      if (quality != "AUDIO_ONLY") {
+                        remoteVideoTrack = t
+                      }
                     }
                   }
                   is RoomEvent.TrackUnsubscribed -> {
                     if (event.track == remoteVideoTrack) {
-                      remoteVideoTrack = findRemoteVideoTrack(lkRoom)
+                      remoteVideoTrack = findRemoteVideoTrack(lkRoom, quality)
                     }
                   }
                   is RoomEvent.TrackMuted -> {
                     if (event.publication.track == remoteVideoTrack) {
-                      remoteVideoTrack = findRemoteVideoTrack(lkRoom)
+                      remoteVideoTrack = findRemoteVideoTrack(lkRoom, quality)
                     }
                   }
                   is RoomEvent.TrackUnmuted -> {
                     val t = event.publication.track
-                    if (t is VideoTrack && event.participant != lkRoom.localParticipant) {
+                    if (t is VideoTrack && event.participant != lkRoom.localParticipant && quality != "AUDIO_ONLY") {
                       remoteVideoTrack = t
                     }
                   }
@@ -808,7 +860,7 @@ fun ActiveCallScreen(
                     partnerBanner = null
                   }
                   is RoomEvent.ParticipantDisconnected -> {
-                    remoteVideoTrack = findRemoteVideoTrack(lkRoom)
+                    remoteVideoTrack = findRemoteVideoTrack(lkRoom, quality)
                     if (lkRoom.remoteParticipants.isEmpty()) {
                       partnerBanner = "${call.otherName} disconnected — ending call…"
                       peerDisconnectJob?.cancel()
@@ -838,6 +890,7 @@ fun ActiveCallScreen(
 
             speakerOn = wantVideo
             setSpeakerOutput(context, lkRoom, wantVideo)
+            applyRemoteReceiveQuality(lkRoom, quality)
 
             try {
               lkRoom.localParticipant.setMicrophoneEnabled(true)
@@ -864,7 +917,7 @@ fun ActiveCallScreen(
               camEnabled = false
             }
 
-            findRemoteVideoTrack(lkRoom)?.let { remoteVideoTrack = it }
+            findRemoteVideoTrack(lkRoom, quality)?.let { remoteVideoTrack = it }
           }
         }
       } catch (tce: TimeoutCancellationException) {
@@ -1344,7 +1397,11 @@ fun ActiveCallScreen(
               .clickable(enabled = !switchingQuality) {
                 val r = room ?: return@clickable
                 if (camEnabled) {
-                  applyCameraPresetSafely(r, "AUDIO_ONLY")
+                  scope.launch {
+                    localVideoTrack = null
+                    runCatching { r.localParticipant.setCameraEnabled(false) }
+                    camEnabled = false
+                  }
                 } else {
                   val targetQuality = if (quality == "AUDIO_ONLY") "DATA_SAVER" else quality
                   val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED

@@ -12,11 +12,19 @@ import {
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import type { Socket } from "socket.io-client"
-import { Room, RoomEvent, Track } from "livekit-client"
+import {
+  RemoteTrackPublication,
+  Room,
+  RoomEvent,
+  Track,
+  VideoPresets,
+  VideoQuality,
+} from "livekit-client"
 import {
   AlertTriangle,
   BadgeCheck,
   Coins,
+  Columns2,
   Maximize2,
   Mic,
   MicOff,
@@ -24,6 +32,7 @@ import {
   Phone,
   PhoneIncoming,
   PhoneOff,
+  PictureInPicture2,
   ShieldAlert,
   ShieldCheck,
   Sliders,
@@ -105,6 +114,12 @@ function shortQualityLabel(q: VideoCallQuality) {
   return "Audio"
 }
 
+function formatResLabel(w: number, h: number) {
+  if (!w || !h) return null
+  const shortSide = Math.min(w, h)
+  return `${shortSide}p`
+}
+
 export function CallProvider({
   socket,
   children,
@@ -116,11 +131,18 @@ export function CallProvider({
   const [incoming, setIncoming] = useState<IncomingCall | null>(null)
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null)
   const [quality, setQuality] = useState<VideoCallQuality>("DATA_SAVER")
+  const [switchingQuality, setSwitchingQuality] = useState(false)
   const [showQualityMenu, setShowQualityMenu] = useState(false)
+  const [showSafetyConfirm, setShowSafetyConfirm] = useState(false)
   const [micMuted, setMicMuted] = useState(false)
   const [camEnabled, setCamEnabled] = useState(true)
   const [remoteHasVideo, setRemoteHasVideo] = useState(false)
-  const [videoFitContain, setVideoFitContain] = useState(true)
+  const [remoteRes, setRemoteRes] = useState<string | null>(null)
+  const [localRes, setLocalRes] = useState<string | null>(null)
+  const [layoutMode, setLayoutMode] = useState<"grid" | "spotlight">("grid")
+  const [videoFitContain, setVideoFitContain] = useState(false)
+  const [localSpeaking, setLocalSpeaking] = useState(false)
+  const [remoteSpeaking, setRemoteSpeaking] = useState(false)
   const [elapsedSec, setElapsedSec] = useState(0)
   const [lowBalanceWarning, setLowBalanceWarning] = useState<string | null>(null)
   const [mediaWarning, setMediaWarning] = useState<string | null>(null)
@@ -163,8 +185,14 @@ export function CallProvider({
       roomRef.current = null
     }
     setRemoteHasVideo(false)
+    setRemoteRes(null)
+    setLocalRes(null)
+    setLocalSpeaking(false)
+    setRemoteSpeaking(false)
     setMicMuted(false)
     setShowQualityMenu(false)
+    setShowSafetyConfirm(false)
+    setSwitchingQuality(false)
     setLowBalanceWarning(null)
     setMediaWarning(null)
     setPartnerStatusBanner(null)
@@ -190,17 +218,26 @@ export function CallProvider({
     }
   }, [socket])
 
-  // Re-attach local camera track to PiP video element whenever camEnabled / phase updates
+  // Keep local & remote video elements cleanly attached across layout switches
   useEffect(() => {
-    if (!camEnabled) return
     const r = roomRef.current
-    const el = localVideoRef.current
-    if (!r || !el) return
-    const pub = r.localParticipant.getTrackPublication(Track.Source.Camera)
-    if (pub?.track) {
-      pub.track.attach(el)
+    if (!r) return
+    if (camEnabled && localVideoRef.current) {
+      const localPub = r.localParticipant.getTrackPublication(Track.Source.Camera)
+      if (localPub?.track) {
+        localPub.track.attach(localVideoRef.current)
+      }
     }
-  }, [camEnabled, activeCall?.phase])
+    if (remoteVideoRef.current) {
+      r.remoteParticipants.forEach((participant) => {
+        participant.trackPublications.forEach((pub) => {
+          if (pub.track && pub.track.kind === Track.Kind.Video && !pub.isMuted && remoteVideoRef.current) {
+            pub.track.attach(remoteVideoRef.current)
+          }
+        })
+      })
+    }
+  }, [camEnabled, layoutMode, activeCall?.phase, remoteHasVideo])
 
   const primeMediaPermission = useCallback(async (wantVideo: boolean) => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
@@ -233,46 +270,45 @@ export function CallProvider({
     return () => clearInterval(t)
   }, [activeCall?.phase])
 
-  const applyVideoQuality = useCallback(
-    async (room: Room, nextQuality: VideoCallQuality, wantVideo: boolean) => {
-      setQuality(nextQuality)
-      if (!wantVideo || nextQuality === "AUDIO_ONLY") {
-        await room.localParticipant.setCameraEnabled(false).catch(() => {})
-        setCamEnabled(false)
-        return
-      }
+  // Apply chosen quality to INCOMING remote video subscriptions
+  const applyRemoteReceiveQuality = useCallback(
+    (room: Room, nextQuality: VideoCallQuality) => {
       const preset = getPreset(nextQuality)
-      try {
-        await room.localParticipant.setCameraEnabled(
-          true,
-          {
-            resolution: {
-              width: preset.width,
-              height: preset.height,
-              frameRate: preset.frameRate,
-            },
-          },
-          {
-            videoEncoding: {
-              maxBitrate: preset.maxBitrate,
-              maxFramerate: preset.frameRate,
-            },
+      room.remoteParticipants.forEach((participant) => {
+        participant.trackPublications.forEach((pub) => {
+          if (!(pub instanceof RemoteTrackPublication)) return
+          if (pub.kind !== Track.Kind.Video) return
+          if (nextQuality === "AUDIO_ONLY") {
+            pub.setEnabled(false)
+          } else {
+            pub.setEnabled(true)
+            const lkQuality =
+              nextQuality === "DATA_SAVER"
+                ? VideoQuality.LOW
+                : nextQuality === "STANDARD"
+                  ? VideoQuality.MEDIUM
+                  : VideoQuality.HIGH
+            pub.setVideoQuality(lkQuality)
+            if (preset.width > 0 && preset.height > 0) {
+              pub.setVideoDimensions({ width: preset.width, height: preset.height })
+            }
           }
-        )
-        setCamEnabled(true)
-        const localPub = room.localParticipant.getTrackPublication(Track.Source.Camera)
-        if (localPub?.track && localVideoRef.current) {
-          localPub.track.attach(localVideoRef.current)
-        }
-      } catch {
-        setCamEnabled(false)
-        setMediaWarning("Camera unavailable or blocked by browser permissions.")
+        })
+      })
+      if (nextQuality === "AUDIO_ONLY") {
+        setRemoteHasVideo(false)
+        setRemoteRes(null)
       }
     },
     []
   )
 
   const syncRemoteTracks = useCallback((room: Room) => {
+    if (qualityRef.current === "AUDIO_ONLY") {
+      setRemoteHasVideo(false)
+      setRemoteRes(null)
+      return
+    }
     let foundVideo = false
     room.remoteParticipants.forEach((participant) => {
       participant.trackPublications.forEach((pub) => {
@@ -288,7 +324,77 @@ export function CallProvider({
       })
     })
     setRemoteHasVideo(foundVideo)
+    if (!foundVideo) setRemoteRes(null)
   }, [])
+
+  // Apply chosen quality to BOTH outgoing camera (real republish!) and incoming remote tracks
+  const applyVideoQuality = useCallback(
+    async (room: Room, nextQuality: VideoCallQuality, wantVideo: boolean) => {
+      setQuality(nextQuality)
+      qualityRef.current = nextQuality
+      applyRemoteReceiveQuality(room, nextQuality)
+
+      if (!wantVideo || nextQuality === "AUDIO_ONLY") {
+        await room.localParticipant.setCameraEnabled(false).catch(() => {})
+        setCamEnabled(false)
+        setLocalRes(null)
+        return
+      }
+
+      const preset = getPreset(nextQuality)
+      setSwitchingQuality(true)
+      try {
+        // In livekit-client, setCameraEnabled(true, opts) is a no-op when camera is ALREADY on.
+        // Force a clean unpublish -> republish so the new resolution, FPS, and bitrate actually take effect!
+        if (room.localParticipant.isCameraEnabled) {
+          await room.localParticipant.setCameraEnabled(false).catch(() => {})
+          await new Promise((r) => setTimeout(r, 150))
+        }
+
+        const useSimulcast = nextQuality !== "DATA_SAVER"
+        const simulcastLayers =
+          nextQuality === "HD"
+            ? [VideoPresets.h360, VideoPresets.h540]
+            : nextQuality === "STANDARD"
+              ? [VideoPresets.h180, VideoPresets.h360]
+              : []
+
+        await room.localParticipant.setCameraEnabled(
+          true,
+          {
+            resolution: {
+              width: preset.width,
+              height: preset.height,
+              frameRate: preset.frameRate,
+            },
+          },
+          {
+            simulcast: useSimulcast,
+            videoSimulcastLayers: simulcastLayers,
+            videoEncoding: {
+              maxBitrate: preset.maxBitrate,
+              maxFramerate: preset.frameRate,
+            },
+          }
+        )
+        setCamEnabled(true)
+        setMediaWarning(null)
+
+        const localPub = room.localParticipant.getTrackPublication(Track.Source.Camera)
+        if (localPub?.track && localVideoRef.current) {
+          localPub.track.attach(localVideoRef.current)
+        }
+        syncRemoteTracks(room)
+      } catch {
+        setCamEnabled(false)
+        setLocalRes(null)
+        setMediaWarning("Camera unavailable or blocked by browser permissions.")
+      } finally {
+        setSwitchingQuality(false)
+      }
+    },
+    [applyRemoteReceiveQuality, syncRemoteTracks]
+  )
 
   const connectLiveKit = useCallback(
     async (call: ActiveCallState, wantVideo: boolean) => {
@@ -319,17 +425,26 @@ export function CallProvider({
 
         const initialQuality = (data.videoCallQuality as VideoCallQuality) || "DATA_SAVER"
         setQuality(initialQuality)
+        qualityRef.current = initialQuality
 
+        // Disable adaptiveStream so manual quality selections (360p/480p/720p/Audio) are 100% honored!
         const room = new Room({
-          adaptiveStream: true,
+          adaptiveStream: false,
           dynacast: true,
         })
         roomRef.current = room
 
-        room.on(RoomEvent.TrackSubscribed, (track) => {
-          if (track.kind === Track.Kind.Video && remoteVideoRef.current) {
-            track.attach(remoteVideoRef.current)
-            setRemoteHasVideo(true)
+        room.on(RoomEvent.TrackSubscribed, (track, pub) => {
+          if (track.kind === Track.Kind.Video) {
+            if (qualityRef.current === "AUDIO_ONLY") {
+              if (pub instanceof RemoteTrackPublication) pub.setEnabled(false)
+              return
+            }
+            applyRemoteReceiveQuality(room, qualityRef.current)
+            if (remoteVideoRef.current) {
+              track.attach(remoteVideoRef.current)
+              setRemoteHasVideo(true)
+            }
           } else if (track.kind === Track.Kind.Audio && remoteAudioRef.current) {
             track.attach(remoteAudioRef.current)
           }
@@ -340,13 +455,8 @@ export function CallProvider({
           syncRemoteTracks(room)
         })
 
-        room.on(RoomEvent.TrackMuted, () => {
-          syncRemoteTracks(room)
-        })
-
-        room.on(RoomEvent.TrackUnmuted, () => {
-          syncRemoteTracks(room)
-        })
+        room.on(RoomEvent.TrackMuted, () => syncRemoteTracks(room))
+        room.on(RoomEvent.TrackUnmuted, () => syncRemoteTracks(room))
 
         room.on(RoomEvent.LocalTrackPublished, (pub) => {
           if (pub.source === Track.Source.Camera && pub.track && localVideoRef.current) {
@@ -354,14 +464,20 @@ export function CallProvider({
           }
         })
 
+        room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+          const localId = room.localParticipant.identity
+          setLocalSpeaking(speakers.some((s) => s.identity === localId))
+          setRemoteSpeaking(speakers.some((s) => s.identity !== localId))
+        })
+
         room.on(RoomEvent.ParticipantConnected, () => {
           clearPeerDisconnectTimer()
           setPartnerStatusBanner(null)
         })
 
-        // Auto-end if the remote app crashes, closes, or drops out of LiveKit
         room.on(RoomEvent.ParticipantDisconnected, () => {
           setRemoteHasVideo(false)
+          setRemoteRes(null)
           if (room.remoteParticipants.size === 0) {
             setPartnerStatusBanner(`${call.otherName} disconnected — ending call…`)
             clearPeerDisconnectTimer()
@@ -386,6 +502,7 @@ export function CallProvider({
 
         room.on(RoomEvent.Disconnected, () => {
           setRemoteHasVideo(false)
+          setRemoteRes(null)
         })
 
         await room.connect(data.url, data.token)
@@ -407,6 +524,7 @@ export function CallProvider({
 
         const shouldEnableCam = wantVideo && initialQuality !== "AUDIO_ONLY"
         await applyVideoQuality(room, initialQuality, shouldEnableCam)
+        applyRemoteReceiveQuality(room, initialQuality)
         syncRemoteTracks(room)
 
         setActiveCall((prev) =>
@@ -439,7 +557,14 @@ export function CallProvider({
         })
       }
     },
-    [applyVideoQuality, cleanupRoom, clearPeerDisconnectTimer, socket, syncRemoteTracks]
+    [
+      applyRemoteReceiveQuality,
+      applyVideoQuality,
+      cleanupRoom,
+      clearPeerDisconnectTimer,
+      socket,
+      syncRemoteTracks,
+    ]
   )
 
   // Socket.io call signaling listeners
@@ -558,7 +683,6 @@ export function CallProvider({
       }
       if (activeCallRef.current) return
 
-      // Trigger browser mic/camera permission prompt inside the direct click gesture
       await primeMediaPermission(input.mode === "VIDEO")
 
       let settled = false
@@ -679,16 +803,10 @@ export function CallProvider({
     setActiveCall(null)
   }, [cleanupRoom, socket])
 
-  const blockAndReportInCall = useCallback(async () => {
+  const confirmBlockAndReport = useCallback(async () => {
     const cur = activeCallRef.current
+    setShowSafetyConfirm(false)
     if (!cur) return
-    if (
-      !confirm(
-        `End call, report, and block ${cur.otherName}? They won't be able to contact you again.`
-      )
-    ) {
-      return
-    }
     socket?.emit("call:end", { callId: cur.callId, reason: "BLOCKED" })
     cleanupRoom()
     setActiveCall(null)
@@ -730,32 +848,40 @@ export function CallProvider({
 
   const toggleCam = useCallback(async () => {
     const r = roomRef.current
-    if (!r) return
+    if (!r || switchingQuality) return
     const nextEnabled = !camEnabled
     const q =
       qualityRef.current === "AUDIO_ONLY" && nextEnabled
         ? "DATA_SAVER"
         : qualityRef.current
     await applyVideoQuality(r, q, nextEnabled)
-  }, [applyVideoQuality, camEnabled])
+  }, [applyVideoQuality, camEnabled, switchingQuality])
 
   const changeQualityInCall = useCallback(
     async (nextQuality: VideoCallQuality) => {
       setShowQualityMenu(false)
+      if (switchingQuality) return
       const r = roomRef.current
       if (r) {
-        await applyVideoQuality(r, nextQuality, nextQuality !== "AUDIO_ONLY")
+        const wantVideo =
+          nextQuality !== "AUDIO_ONLY" &&
+          (camEnabled || qualityRef.current === "AUDIO_ONLY")
+        await applyVideoQuality(r, nextQuality, wantVideo)
       } else {
         setQuality(nextQuality)
+        qualityRef.current = nextQuality
       }
     },
-    [applyVideoQuality]
+    [applyVideoQuality, camEnabled, switchingQuality]
   )
 
   const value = useMemo(
     () => ({ startCall, inCall: Boolean(activeCall || incoming) }),
     [startCall, activeCall, incoming]
   )
+
+  const showSplitGrid =
+    layoutMode === "grid" && activeCall?.phase === "CONNECTED"
 
   return (
     <CallContext.Provider value={value}>
@@ -764,13 +890,11 @@ export function CallProvider({
       {/* Hidden audio element for remote voice */}
       <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
-      {/* Incoming Call Modal (Modern Glass Card, Explicit Consent) */}
+      {/* Incoming Call Modal */}
       {incoming && !activeCall && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-md">
-          <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-white/15 bg-slate-900/95 p-7 text-center text-white shadow-2xl">
-            <div className="pointer-events-none absolute -top-24 left-1/2 h-48 w-64 -translate-x-1/2 rounded-full bg-pink-500/25 blur-3xl" />
-
-            <div className="relative mx-auto mb-5 inline-flex items-center gap-1.5 rounded-full border border-pink-400/30 bg-pink-500/15 px-3.5 py-1 text-xs font-semibold text-pink-300">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+          <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-white/10 bg-[#202124] p-7 text-center text-white shadow-2xl">
+            <div className="mx-auto mb-5 inline-flex items-center gap-1.5 rounded-full bg-pink-500/15 px-3.5 py-1 text-xs font-semibold text-pink-300">
               <PhoneIncoming className="h-3.5 w-3.5 animate-pulse" />
               <span>
                 Incoming {incoming.mode === "VIDEO" ? "Video" : "Voice"} Call
@@ -779,22 +903,21 @@ export function CallProvider({
 
             <div className="relative my-5 flex items-center justify-center">
               <span className="absolute h-32 w-32 animate-ping rounded-full bg-pink-500/20" />
-              <span className="absolute h-28 w-28 rounded-full bg-pink-500/25 blur-md" />
               {incoming.caller.photo ? (
                 <img
                   src={incoming.caller.photo}
                   alt={incoming.caller.displayName}
-                  className="relative h-24 w-24 rounded-full object-cover ring-2 ring-white/30 shadow-xl"
+                  className="relative h-24 w-24 rounded-full object-cover ring-2 ring-white/25 shadow-xl"
                 />
               ) : (
-                <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-600 text-3xl font-bold text-white ring-2 ring-white/30 shadow-xl">
+                <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-600 text-3xl font-bold text-white ring-2 ring-white/25 shadow-xl">
                   {incoming.caller.displayName.slice(0, 1).toUpperCase()}
                 </div>
               )}
             </div>
 
             <div className="flex items-center justify-center gap-1.5">
-              <h3 className="text-2xl font-bold tracking-tight text-white">
+              <h3 className="text-2xl font-semibold tracking-tight text-white">
                 {incoming.caller.displayName}
               </h3>
               {incoming.caller.isVerified && (
@@ -813,11 +936,11 @@ export function CallProvider({
                   type="button"
                   onClick={declineIncoming}
                   aria-label="Decline call"
-                  className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg shadow-red-600/30 transition hover:scale-105 hover:bg-red-500"
+                  className="flex h-14 w-14 items-center justify-center rounded-full bg-[#EA4335] text-white shadow-lg transition hover:bg-[#D93025]"
                 >
                   <PhoneOff className="h-6 w-6" />
                 </button>
-                <span className="text-xs font-medium text-slate-400">Decline</span>
+                <span className="text-xs text-slate-400">Decline</span>
               </div>
 
               <div className="flex flex-col items-center gap-1.5">
@@ -825,11 +948,11 @@ export function CallProvider({
                   type="button"
                   onClick={() => acceptIncoming(false)}
                   aria-label="Accept audio call"
-                  className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg shadow-emerald-600/30 transition hover:scale-105 hover:bg-emerald-500"
+                  className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg transition hover:bg-emerald-500"
                 >
                   <Phone className="h-6 w-6" />
                 </button>
-                <span className="text-xs font-medium text-slate-400">Audio</span>
+                <span className="text-xs text-slate-400">Audio</span>
               </div>
 
               {incoming.mode === "VIDEO" && (
@@ -838,11 +961,11 @@ export function CallProvider({
                     type="button"
                     onClick={() => acceptIncoming(true)}
                     aria-label="Accept video call"
-                    className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-600 text-white shadow-lg shadow-pink-500/30 transition hover:scale-105 hover:from-pink-400 hover:to-rose-500"
+                    className="flex h-14 w-14 items-center justify-center rounded-full bg-pink-600 text-white shadow-lg transition hover:bg-pink-500"
                   >
                     <Video className="h-6 w-6" />
                   </button>
-                  <span className="text-xs font-medium text-slate-400">Video</span>
+                  <span className="text-xs text-slate-400">Video</span>
                 </div>
               )}
             </div>
@@ -850,45 +973,28 @@ export function CallProvider({
         </div>
       )}
 
-      {/* Active / Ringing Call Fullscreen Stage (Google Meet / Zoom Modern UI) */}
+      {/* Active / Ringing Call Fullscreen — Authentic Google Meet / Zoom Layout */}
       {activeCall && (
-        <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#0A0D14] text-white select-none">
-          {/* Subtle Ambient Glow */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            <div className="absolute -left-24 -top-24 h-80 w-80 rounded-full bg-pink-600/10 blur-3xl" />
-            <div className="absolute -bottom-24 -right-24 h-96 w-96 rounded-full bg-indigo-600/10 blur-3xl" />
-          </div>
-
-          {/* Floating Top HUD */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-3 sm:p-5">
-            {/* Left Identity + Timer + Privacy Glass Pill */}
-            <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-slate-900/70 px-3.5 py-2 shadow-lg backdrop-blur-xl">
-              <span
-                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                  activeCall.phase === "CONNECTED"
-                    ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
-                    : "animate-pulse bg-amber-400"
-                }`}
-              />
-              <span className="max-w-[140px] truncate text-sm font-semibold text-white sm:max-w-[220px]">
-                {activeCall.otherName}
+        <div className="fixed inset-0 z-50 flex h-dvh w-screen flex-col overflow-hidden bg-[#202124] text-white select-none">
+          {/* Minimal 48px Header Strip */}
+          <header className="flex h-12 shrink-0 items-center justify-between px-4 sm:px-6">
+            <div className="flex items-center gap-2.5 text-xs text-[#BDC1C6]">
+              <span className="font-semibold tracking-tight text-white">
+                SparkLovo
               </span>
-              <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-xs tabular-nums text-slate-200">
-                {activeCall.phase === "RINGING"
-                  ? "Ringing…"
-                  : activeCall.phase === "CONNECTING"
-                    ? "Connecting…"
-                    : formatTimer(elapsedSec)}
-              </span>
-              <span className="hidden items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 sm:inline-flex">
+              <span className="text-white/20">·</span>
+              <span className="inline-flex items-center gap-1 text-emerald-400">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Not recorded
+                <span>Not recorded</span>
               </span>
+            </div>
+
+            <div className="flex items-center gap-2.5">
               {activeCall.role === "CALLER" && (
-                <span className="hidden items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-slate-200 md:inline-flex">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/8 px-2.5 py-1 text-[11px] font-medium text-[#E8EAED]">
                   <Coins className="h-3 w-3 text-amber-400" />
                   {activeCall.isPremium
-                    ? "Premium (Free)"
+                    ? "Premium · Free"
                     : `${activeCall.coinsPerMinute}c/min${
                         activeCall.coinBalance !== null
                           ? ` · ${activeCall.coinBalance} left`
@@ -896,23 +1002,257 @@ export function CallProvider({
                       }`}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => setShowSafetyConfirm(true)}
+                title="End call, report & block"
+                className="inline-flex items-center gap-1 rounded-full bg-white/8 px-3 py-1 text-[11px] font-medium text-red-300 transition hover:bg-red-500/25"
+              >
+                <ShieldAlert className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Report &amp; Block</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Banners (low balance / mic warning / partner disconnected) */}
+          {(partnerStatusBanner || lowBalanceWarning || mediaWarning) && (
+            <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-4 pb-2">
+              {partnerStatusBanner && (
+                <div className="inline-flex items-center gap-2 rounded-full bg-[#3C4043] px-3.5 py-1 text-xs font-medium text-white">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-[#EA4335]" />
+                  <span>{partnerStatusBanner}</span>
+                </div>
+              )}
+              {lowBalanceWarning && (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3.5 py-1 text-xs font-semibold text-slate-950">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <span>{lowBalanceWarning}</span>
+                </div>
+              )}
+              {mediaWarning && (
+                <div className="rounded-full bg-[#EA4335]/90 px-3.5 py-1 text-xs font-medium text-white">
+                  {mediaWarning}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Main Video Stage (Google Meet Grid or Spotlight) */}
+          <main className="relative flex min-h-0 flex-1 items-center justify-center px-3 py-2 sm:px-6 sm:py-3">
+            <div
+              className={
+                showSplitGrid
+                  ? "grid h-full w-full max-w-7xl grid-cols-1 gap-3 md:grid-cols-2 md:gap-4"
+                  : "relative flex h-full w-full max-w-6xl items-center justify-center"
+              }
+            >
+              {/* Tile 1: Partner Video / Avatar Tile */}
+              <div
+                className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-[#2C2E33] transition-shadow ${
+                  remoteSpeaking
+                    ? "ring-2 ring-emerald-400"
+                    : "ring-1 ring-white/10"
+                }`}
+              >
+                <video
+                  ref={remoteVideoRef}
+                  autoPlay
+                  playsInline
+                  onLoadedMetadata={(e) => {
+                    const v = e.currentTarget
+                    setRemoteRes(formatResLabel(v.videoWidth, v.videoHeight))
+                  }}
+                  onResize={(e) => {
+                    const v = e.currentTarget
+                    setRemoteRes(formatResLabel(v.videoWidth, v.videoHeight))
+                  }}
+                  className={`h-full w-full ${
+                    videoFitContain ? "object-contain bg-black" : "object-cover"
+                  } ${remoteHasVideo ? "block" : "hidden"}`}
+                />
+
+                {!remoteHasVideo && (
+                  <div className="flex flex-col items-center px-6 text-center">
+                    <div className="relative mb-5 flex items-center justify-center">
+                      {activeCall.phase !== "CONNECTED" && (
+                        <span className="absolute h-36 w-36 animate-ping rounded-full bg-pink-500/20 [animation-duration:2.2s]" />
+                      )}
+                      {activeCall.otherPhoto ? (
+                        <img
+                          src={activeCall.otherPhoto}
+                          alt={activeCall.otherName}
+                          className="relative h-28 w-28 rounded-full object-cover ring-2 ring-white/15 sm:h-32 sm:w-32"
+                        />
+                      ) : (
+                        <div className="relative flex h-28 w-28 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-600 text-4xl font-semibold text-white sm:h-32 sm:w-32">
+                          {activeCall.otherName.slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-xl font-medium text-white">
+                      {activeCall.otherName}
+                    </div>
+                    <p className="mt-1.5 text-sm text-[#9AA0A6]">
+                      {activeCall.phase === "RINGING"
+                        ? "Ringing…"
+                        : activeCall.phase === "CONNECTING"
+                          ? "Connecting…"
+                          : quality === "AUDIO_ONLY"
+                            ? "Audio Only mode"
+                            : "Camera is off"}
+                    </p>
+                  </div>
+                )}
+
+                {/* Partner Tile Name & Live Quality Badge */}
+                <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-lg bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                  <span>{activeCall.otherName}</span>
+                  {remoteRes && remoteHasVideo && (
+                    <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                      {remoteRes}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Tile 2: Local "You" Tile (Full Side-by-Side Tile in Grid, or Floating PiP in Spotlight) */}
+              {activeCall.phase === "CONNECTED" && (
+                <div
+                  className={
+                    showSplitGrid
+                      ? `relative hidden h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-[#2C2E33] md:flex ${
+                          localSpeaking
+                            ? "ring-2 ring-emerald-400"
+                            : "ring-1 ring-white/10"
+                        }`
+                      : `absolute bottom-3 right-3 z-10 flex h-36 w-24 items-center justify-center overflow-hidden rounded-xl bg-[#2C2E33] shadow-2xl sm:bottom-4 sm:right-4 sm:h-36 sm:w-60 ${
+                          localSpeaking
+                            ? "ring-2 ring-emerald-400"
+                            : "ring-1 ring-white/20"
+                        }`
+                  }
+                >
+                  <video
+                    ref={localVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget
+                      setLocalRes(formatResLabel(v.videoWidth, v.videoHeight))
+                    }}
+                    onResize={(e) => {
+                      const v = e.currentTarget
+                      setLocalRes(formatResLabel(v.videoWidth, v.videoHeight))
+                    }}
+                    className={`h-full w-full -scale-x-100 object-cover ${
+                      camEnabled ? "block" : "hidden"
+                    }`}
+                  />
+
+                  {!camEnabled && (
+                    <div className="flex flex-col items-center gap-2 text-center">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#3C4043] text-slate-300 sm:h-20 sm:w-20">
+                        <VideoOff className="h-6 w-6 sm:h-8 sm:w-8" />
+                      </div>
+                      <span className="hidden text-xs text-[#9AA0A6] sm:inline">
+                        Your camera is off
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-lg bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                    <span>You</span>
+                    {micMuted && <MicOff className="h-3 w-3 text-[#EA4335]" />}
+                    {localRes && camEnabled && (
+                      <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                        {localRes}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </main>
+
+          {/* Authentic Google Meet 3-Column Bottom Toolbar */}
+          <footer className="relative flex h-20 shrink-0 items-center justify-between px-4 sm:px-6">
+            {/* Left: Call Clock + Partner Name */}
+            <div className="hidden min-w-0 items-center gap-3 text-sm text-[#E8EAED] md:flex">
+              <span className="inline-flex items-center gap-2 font-mono tabular-nums">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    activeCall.phase === "CONNECTED"
+                      ? "bg-emerald-400"
+                      : "animate-pulse bg-amber-400"
+                  }`}
+                />
+                {activeCall.phase === "CONNECTED"
+                  ? formatTimer(elapsedSec)
+                  : activeCall.phase === "RINGING"
+                    ? "Ringing…"
+                    : "Connecting…"}
+              </span>
+              <span className="text-white/25">|</span>
+              <span className="max-w-[180px] truncate font-medium">
+                {activeCall.otherName}
+              </span>
             </div>
 
-            {/* Right Quality + Safety Controls */}
-            <div className="pointer-events-auto flex items-center gap-2">
+            {/* Center: Tactile Google Meet Controls */}
+            <div className="mx-auto flex items-center gap-2.5 sm:gap-3">
+              {/* Mic */}
+              <button
+                type="button"
+                onClick={toggleMic}
+                aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}
+                title={micMuted ? "Turn on microphone" : "Turn off microphone"}
+                className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
+                  micMuted
+                    ? "bg-[#EA4335] text-white hover:bg-[#D93025]"
+                    : "bg-[#3C4043] text-white hover:bg-[#4A4E52]"
+                }`}
+              >
+                {micMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+              </button>
+
+              {/* Camera */}
+              <button
+                type="button"
+                disabled={switchingQuality}
+                onClick={toggleCam}
+                aria-label={camEnabled ? "Turn camera off" : "Turn camera on"}
+                title={camEnabled ? "Turn off camera" : "Turn on camera"}
+                className={`flex h-12 w-12 items-center justify-center rounded-full transition disabled:opacity-50 ${
+                  !camEnabled
+                    ? "bg-[#EA4335] text-white hover:bg-[#D93025]"
+                    : "bg-[#3C4043] text-white hover:bg-[#4A4E52]"
+                }`}
+              >
+                {camEnabled ? (
+                  <Video className="h-5 w-5" />
+                ) : (
+                  <VideoOff className="h-5 w-5" />
+                )}
+              </button>
+
+              {/* Video Quality Selector (Upward Popover) */}
               <div className="relative">
                 <button
                   type="button"
+                  disabled={switchingQuality}
                   onClick={() => setShowQualityMenu((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-900/75 px-3.5 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-xl transition hover:bg-slate-800/90"
+                  title="Adjust video & data quality (send & receive)"
+                  className="inline-flex h-12 items-center gap-1.5 rounded-full bg-[#3C4043] px-4 text-xs font-semibold text-white transition hover:bg-[#4A4E52] disabled:opacity-50"
                 >
-                  <Sliders className="h-3.5 w-3.5 text-pink-400" />
-                  <span>{shortQualityLabel(quality)}</span>
+                  <Sliders className="h-4 w-4 text-pink-400" />
+                  <span>{switchingQuality ? "Switching…" : shortQualityLabel(quality)}</span>
                 </button>
+
                 {showQualityMenu && (
-                  <div className="absolute right-0 top-11 z-30 w-64 rounded-2xl border border-white/15 bg-slate-900/95 p-2 shadow-2xl backdrop-blur-xl">
-                    <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Video Data Quality
+                  <div className="absolute bottom-14 left-1/2 z-30 w-68 -translate-x-1/2 rounded-2xl border border-white/10 bg-[#2C2E33] p-2 shadow-2xl">
+                    <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#9AA0A6]">
+                      Video Quality (Send &amp; Receive)
                     </div>
                     {VIDEO_CALL_QUALITY_OPTIONS.map((opt) => (
                       <button
@@ -921,8 +1261,8 @@ export function CallProvider({
                         onClick={() => changeQualityInCall(opt.value)}
                         className={`mt-1 block w-full rounded-xl px-3 py-2 text-left text-xs transition ${
                           quality === opt.value
-                            ? "bg-pink-500 text-white shadow-sm"
-                            : "text-slate-200 hover:bg-white/10"
+                            ? "bg-pink-600 text-white"
+                            : "text-[#E8EAED] hover:bg-white/10"
                         }`}
                       >
                         <div className="font-semibold">{opt.label}</div>
@@ -935,148 +1275,33 @@ export function CallProvider({
                 )}
               </div>
 
+              {/* Grid vs Spotlight Layout Toggle (Desktop) */}
               <button
                 type="button"
-                onClick={blockAndReportInCall}
-                title="End call, report & block user"
-                className="inline-flex items-center gap-1.5 rounded-full border border-red-400/25 bg-red-500/15 px-3.5 py-2 text-xs font-semibold text-red-200 shadow-lg backdrop-blur-xl transition hover:bg-red-500/30"
+                onClick={() =>
+                  setLayoutMode((m) => (m === "grid" ? "spotlight" : "grid"))
+                }
+                title={
+                  layoutMode === "grid"
+                    ? "Switch to Spotlight view"
+                    : "Switch to Side-by-Side view"
+                }
+                className="hidden h-12 w-12 items-center justify-center rounded-full bg-[#3C4043] text-white transition hover:bg-[#4A4E52] md:flex"
               >
-                <ShieldAlert className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Report &amp; Block</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Inline Alerts Stack */}
-          {(lowBalanceWarning || mediaWarning || partnerStatusBanner) && (
-            <div className="pointer-events-none absolute inset-x-0 top-16 z-20 flex flex-col items-center gap-2 px-4 sm:top-20">
-              {partnerStatusBanner && (
-                <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-900/90 px-4 py-1.5 text-xs font-semibold text-white shadow-xl backdrop-blur-xl">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
-                  <span>{partnerStatusBanner}</span>
-                </div>
-              )}
-              {lowBalanceWarning && (
-                <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-amber-400 px-4 py-1.5 text-xs font-semibold text-slate-950 shadow-xl">
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  <span>{lowBalanceWarning}</span>
-                </div>
-              )}
-              {mediaWarning && (
-                <div className="pointer-events-auto max-w-md rounded-2xl border border-rose-400/30 bg-rose-600/90 px-4 py-2 text-center text-xs font-medium text-white shadow-xl backdrop-blur-md">
-                  {mediaWarning}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Main Video / Voice Stage */}
-          <div className="relative flex flex-1 items-center justify-center p-2 pb-24 pt-16 sm:p-5 sm:pb-28 sm:pt-20">
-            <div className="relative flex h-full w-full max-w-6xl items-center justify-center overflow-hidden rounded-3xl border border-white/10 bg-slate-950/80 shadow-2xl">
-              <video
-                ref={remoteVideoRef}
-                autoPlay
-                playsInline
-                className={`h-full w-full ${
-                  videoFitContain ? "object-contain" : "object-cover"
-                } ${remoteHasVideo ? "block" : "hidden"}`}
-              />
-
-              {!remoteHasVideo && (
-                <div className="flex flex-col items-center px-6 text-center">
-                  <div className="relative mb-6 flex items-center justify-center">
-                    <span className="absolute h-44 w-44 animate-ping rounded-full bg-pink-500/10 [animation-duration:2.6s]" />
-                    <span className="absolute h-36 w-36 rounded-full bg-pink-500/20 blur-xl" />
-                    {activeCall.otherPhoto ? (
-                      <img
-                        src={activeCall.otherPhoto}
-                        alt={activeCall.otherName}
-                        className="relative h-32 w-32 rounded-full object-cover ring-2 ring-white/25 shadow-2xl sm:h-36 sm:w-36"
-                      />
-                    ) : (
-                      <div className="relative flex h-32 w-32 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-600 text-5xl font-bold text-white ring-2 ring-white/25 shadow-2xl sm:h-36 sm:w-36">
-                        {activeCall.otherName.slice(0, 1).toUpperCase()}
-                      </div>
-                    )}
-                  </div>
-                  <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                    {activeCall.otherName}
-                  </h2>
-                  <p className="mt-2 text-sm text-slate-400">
-                    {activeCall.phase === "RINGING"
-                      ? `Calling ${activeCall.otherName}…`
-                      : activeCall.phase === "CONNECTING"
-                        ? "Establishing encrypted live connection…"
-                        : "Voice call connected · Camera off"}
-                  </p>
-                  <p className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-white/5 px-3 py-1 text-[11px] text-slate-400 sm:hidden">
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                    Private · Not recorded
-                  </p>
-                </div>
-              )}
-
-              {/* Local Picture-in-Picture Camera Tile */}
-              {camEnabled && activeCall.phase === "CONNECTED" && (
-                <div className="absolute bottom-3 right-3 z-10 h-36 w-24 overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-2xl sm:bottom-4 sm:right-4 sm:h-32 sm:w-48">
-                  <video
-                    ref={localVideoRef}
-                    autoPlay
-                    muted
-                    playsInline
-                    className="h-full w-full -scale-x-100 object-cover"
-                  />
-                  <div className="absolute bottom-1.5 left-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
-                    <span>You</span>
-                    {micMuted && <MicOff className="h-2.5 w-2.5 text-red-400" />}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Floating Google Meet / Zoom Style Bottom Control Dock */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-5 sm:pb-7">
-            <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-white/15 bg-slate-900/85 px-3.5 py-2.5 shadow-2xl backdrop-blur-xl sm:gap-3.5 sm:px-5">
-              <button
-                type="button"
-                onClick={toggleMic}
-                aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}
-                title={micMuted ? "Unmute microphone" : "Mute microphone"}
-                className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
-                  micMuted
-                    ? "bg-red-500/20 text-red-300 ring-1 ring-red-400/50 hover:bg-red-500/30"
-                    : "bg-white/10 text-white hover:bg-white/20"
-                }`}
-              >
-                {micMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleCam}
-                aria-label={camEnabled ? "Turn camera off" : "Turn camera on"}
-                title={camEnabled ? "Turn camera off" : "Turn camera on"}
-                className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
-                  !camEnabled
-                    ? "bg-red-500/20 text-red-300 ring-1 ring-red-400/50 hover:bg-red-500/30"
-                    : "bg-white/10 text-white hover:bg-white/20"
-                }`}
-              >
-                {camEnabled ? (
-                  <Video className="h-5 w-5" />
+                {layoutMode === "grid" ? (
+                  <PictureInPicture2 className="h-5 w-5" />
                 ) : (
-                  <VideoOff className="h-5 w-5" />
+                  <Columns2 className="h-5 w-5" />
                 )}
               </button>
 
+              {/* Fit / Fill Toggle */}
               {remoteHasVideo && (
                 <button
                   type="button"
                   onClick={() => setVideoFitContain((v) => !v)}
-                  aria-label={videoFitContain ? "Fill screen" : "Fit video"}
-                  title={videoFitContain ? "Fill screen" : "Fit entire video"}
-                  className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+                  title={videoFitContain ? "Crop to fill tile" : "Fit full frame"}
+                  className="flex h-12 w-12 items-center justify-center rounded-full bg-[#3C4043] text-white transition hover:bg-[#4A4E52]"
                 >
                   {videoFitContain ? (
                     <Maximize2 className="h-5 w-5" />
@@ -1086,20 +1311,66 @@ export function CallProvider({
                 </button>
               )}
 
-              <div className="mx-0.5 h-7 w-px bg-white/15" />
-
+              {/* Google Meet Red End-Call Pill */}
               <button
                 type="button"
                 onClick={endActiveCall}
-                aria-label="End call"
-                title="End call"
-                className="inline-flex h-12 items-center gap-2 rounded-full bg-red-600 px-6 text-sm font-semibold text-white shadow-lg shadow-red-600/35 transition hover:bg-red-500"
+                aria-label="Leave call"
+                title="Leave call"
+                className="ml-1 flex h-12 w-16 items-center justify-center rounded-full bg-[#EA4335] text-white shadow-lg transition hover:bg-[#D93025]"
               >
                 <PhoneOff className="h-5 w-5" />
-                <span className="hidden sm:inline">Leave</span>
               </button>
             </div>
-          </div>
+
+            {/* Right: Live Resolution Status */}
+            <div className="hidden items-center justify-end gap-2 text-xs text-[#9AA0A6] md:flex">
+              {activeCall.phase === "CONNECTED" && (
+                <span className="rounded-full bg-white/5 px-3 py-1 font-mono text-[11px]">
+                  {quality === "AUDIO_ONLY"
+                    ? "Audio Only"
+                    : `In ${remoteRes ?? "—"} · Out ${localRes ?? "—"}`}
+                </span>
+              )}
+            </div>
+          </footer>
+
+          {/* In-App Report & Block Modal (No Browser confirm()) */}
+          {showSafetyConfirm && (
+            <div
+              onClick={() => setShowSafetyConfirm(false)}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#2C2E33] p-6 text-white shadow-2xl"
+              >
+                <h3 className="text-lg font-semibold">
+                  End call, report &amp; block {activeCall.otherName}?
+                </h3>
+                <p className="mt-2 text-sm text-[#BDC1C6]">
+                  This immediately ends the call, submits a safety report, and
+                  blocks them from contacting you again.
+                </p>
+                <div className="mt-5 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSafetyConfirm(false)}
+                    className="rounded-xl bg-[#3C4043] px-4 py-2 text-sm font-medium text-white hover:bg-[#4A4E52]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmBlockAndReport}
+                    className="rounded-xl bg-[#EA4335] px-4 py-2 text-sm font-semibold text-white hover:bg-[#D93025]"
+                  >
+                    End &amp; Block
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
