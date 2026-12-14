@@ -48,8 +48,12 @@ class SparkRepository(
     withContext(Dispatchers.IO) {
       try {
         parseResponse(block())
+      } catch (tce: kotlinx.coroutines.TimeoutCancellationException) {
+        ApiResult.Error("Request timed out (${tce.message ?: "timeout"})")
+      } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
       } catch (e: Exception) {
-        ApiResult.Error(e.message ?: "Network error — check backend connection")
+        ApiResult.Error("${e.javaClass.simpleName}: ${e.message ?: "Network error"}")
       }
     }
 

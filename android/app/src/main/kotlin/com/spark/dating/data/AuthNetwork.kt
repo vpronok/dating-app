@@ -11,6 +11,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.Route
+import java.util.concurrent.TimeUnit
 
 class BearerAuthInterceptor(
   private val sessionStore: SessionStore,
@@ -43,7 +44,11 @@ class TokenRefreshAuthenticator(
   private val json: Json,
   private val onSessionExpired: () -> Unit,
 ) : Authenticator {
-  private val refreshClient = OkHttpClient.Builder().build()
+  private val refreshClient = OkHttpClient.Builder()
+    .connectTimeout(10, TimeUnit.SECONDS)
+    .readTimeout(10, TimeUnit.SECONDS)
+    .callTimeout(12, TimeUnit.SECONDS)
+    .build()
   private val lock = Any()
 
   override fun authenticate(route: Route?, response: Response): Request? {

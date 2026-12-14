@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import com.spark.dating.push.PushNotificationHelper
+import io.livekit.android.LiveKit
 
 class SparkApplication : Application() {
   lateinit var container: AppContainer
@@ -13,6 +14,7 @@ class SparkApplication : Application() {
 
   override fun onCreate() {
     super.onCreate()
+    LiveKit.init(applicationContext)
     PushNotificationHelper.ensureNotificationChannels(applicationContext)
     container = AppContainer(applicationContext)
 

@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -213,6 +214,11 @@ fun SparkApp(container: AppContainer) {
             "${cur.otherName} declined the call.",
             false,
           )
+          "PARTNER_DISCONNECTED" -> callNoticeDialog = Triple(
+            "Call ended",
+            "${cur.otherName} disconnected from the call.",
+            false,
+          )
         }
       }
     }
@@ -326,41 +332,43 @@ fun SparkApp(container: AppContainer) {
   // Full-screen active Voice/Video Call overlay (takes priority over all screens)
   activeCall?.let { session ->
     BackHandler { /* prevent accidental back press during active call */ }
-    ActiveCallScreen(
-      repository = repository,
-      call = session,
-      lowBalanceWarning = callLowBalanceWarning,
-      onConnected = {
-        activeCall = activeCall?.copy(phase = "CONNECTED")
-      },
-      onEndCall = {
-        if (session.phase == "RINGING" && session.role == "CALLER") {
-          socketManager.cancelCall(session.callId)
-        } else {
-          socketManager.endCall(session.callId, "ENDED")
-        }
-        activeCall = null
-        callLowBalanceWarning = null
-        refreshMe()
-      },
-      onErrorAndClose = { errMsg, showWallet ->
-        socketManager.endCall(session.callId, "ERROR")
-        activeCall = null
-        callLowBalanceWarning = null
-        callNoticeDialog = Triple(
-          if (showWallet) "More coins needed" else "Call failed",
-          errMsg,
-          showWallet,
-        )
-      },
-      onBlockedAndEnded = {
-        socketManager.endCall(session.callId, "BLOCKED")
-        activeCall = null
-        callLowBalanceWarning = null
-        overlay = ActiveOverlay.None
-        selectedTab = MainTab.MATCHES
-      },
-    )
+    key(session.callId) {
+      ActiveCallScreen(
+        repository = repository,
+        call = session,
+        lowBalanceWarning = callLowBalanceWarning,
+        onConnected = {
+          activeCall = activeCall?.copy(phase = "CONNECTED")
+        },
+        onEndCall = {
+          if (session.phase == "RINGING" && session.role == "CALLER") {
+            socketManager.cancelCall(session.callId)
+          } else {
+            socketManager.endCall(session.callId, "ENDED")
+          }
+          activeCall = null
+          callLowBalanceWarning = null
+          refreshMe()
+        },
+        onErrorAndClose = { errMsg, showWallet ->
+          socketManager.endCall(session.callId, "ERROR")
+          activeCall = null
+          callLowBalanceWarning = null
+          callNoticeDialog = Triple(
+            if (showWallet) "More coins needed" else "Call failed",
+            errMsg,
+            showWallet,
+          )
+        },
+        onBlockedAndEnded = {
+          socketManager.endCall(session.callId, "BLOCKED")
+          activeCall = null
+          callLowBalanceWarning = null
+          overlay = ActiveOverlay.None
+          selectedTab = MainTab.MATCHES
+        },
+      )
+    }
     return
   }
 

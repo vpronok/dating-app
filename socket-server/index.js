@@ -160,6 +160,10 @@ function finalizeCall(callId, reason = "ENDED") {
   if (!call) return
   if (call.ringTimer) clearTimeout(call.ringTimer)
   if (call.billingTimer) clearInterval(call.billingTimer)
+  if (call.disconnectTimers) {
+    for (const timer of call.disconnectTimers.values()) clearTimeout(timer)
+    call.disconnectTimers.clear()
+  }
   activeCalls.delete(callId)
   if (userActiveCall.get(call.callerId) === callId) userActiveCall.delete(call.callerId)
   if (userActiveCall.get(call.calleeId) === callId) userActiveCall.delete(call.calleeId)
@@ -261,6 +265,17 @@ io.on("connection", (socket) => {
   console.log(`✓ connected: user ${userId} (${socket.id})`)
 
   const presenceKey = `presence:sockets:${userId}`
+
+  // If this user had a pending disconnect grace timer on an active call, clear it on reconnect
+  const reconnectingCallId = userActiveCall.get(userId)
+  if (reconnectingCallId) {
+    const existingCall = activeCalls.get(reconnectingCallId)
+    const pendingTimer = existingCall?.disconnectTimers?.get(userId)
+    if (pendingTimer) {
+      clearTimeout(pendingTimer)
+      existingCall.disconnectTimers.delete(userId)
+    }
+  }
 
   // Register presence:query synchronously so immediate queries on connect are never missed
   socket.on("presence:query", async ({ userIds }, ack) => {
@@ -662,6 +677,7 @@ io.on("connection", (socket) => {
         connectedAt: null,
         ringTimer: null,
         billingTimer: null,
+        disconnectTimers: new Map(),
       }
 
       call.ringTimer = setTimeout(() => {
@@ -800,12 +816,21 @@ io.on("connection", (socket) => {
         )
         await broadcastPresence(userId, false, nowIso)
 
-        // Clean up any RINGING call if user fully disconnected
+        // Clean up any RINGING or ACTIVE call if user fully disconnected (app crash / tab close)
         const activeCallId = userActiveCall.get(userId)
         if (activeCallId) {
           const call = activeCalls.get(activeCallId)
           if (call && call.status === "RINGING") {
             finalizeCall(activeCallId, call.callerId === userId ? "CANCELLED" : "NO_ANSWER")
+          } else if (call && call.status === "ACTIVE") {
+            const prevTimer = call.disconnectTimers?.get(userId)
+            if (prevTimer) clearTimeout(prevTimer)
+            const timer = setTimeout(() => {
+              if (activeCalls.has(activeCallId)) {
+                finalizeCall(activeCallId, "PARTNER_DISCONNECTED")
+              }
+            }, 8_000)
+            call.disconnectTimers?.set(userId, timer)
           }
         }
       }

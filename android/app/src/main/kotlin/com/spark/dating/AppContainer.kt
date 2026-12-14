@@ -54,9 +54,11 @@ class AppContainer(context: Context) {
         )
       }
     }
-    .connectTimeout(20, TimeUnit.SECONDS)
-    .readTimeout(25, TimeUnit.SECONDS)
-    .writeTimeout(25, TimeUnit.SECONDS)
+    .connectTimeout(12, TimeUnit.SECONDS)
+    .readTimeout(15, TimeUnit.SECONDS)
+    .writeTimeout(15, TimeUnit.SECONDS)
+    .callTimeout(20, TimeUnit.SECONDS)
+    .retryOnConnectionFailure(true)
     .build()
 
   private val retrofit: Retrofit = Retrofit.Builder()
