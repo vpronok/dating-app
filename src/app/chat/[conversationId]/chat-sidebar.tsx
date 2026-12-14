@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { BadgeCheck, Camera, Search } from "lucide-react"
+import { BadgeCheck, Camera, Phone, Search } from "lucide-react"
 import { useSocket } from "@/components/socket-provider"
+import { formatCallPreview } from "@/lib/call-log"
 
 export type SidebarConversation = {
   conversationId: string
@@ -12,7 +13,7 @@ export type SidebarConversation = {
   otherPhoto: string | null
   otherVerified?: boolean
   lastMessageText: string | null
-  lastMessageType: "TEXT" | "IMAGE" | null
+  lastMessageType: "TEXT" | "IMAGE" | "CALL" | null
   lastActivityAt: string
 }
 
@@ -68,7 +69,7 @@ export default function ChatSidebar({
       message,
     }: {
       conversationId: string
-      message: { content: string; type: "TEXT" | "IMAGE"; createdAt: string }
+      message: { content: string; type: "TEXT" | "IMAGE" | "CALL"; createdAt: string }
     }) => {
       setConversations((prev) =>
         prev
@@ -76,7 +77,10 @@ export default function ChatSidebar({
             c.conversationId === conversationId
               ? {
                   ...c,
-                  lastMessageText: message.content,
+                  lastMessageText:
+                    message.type === "CALL"
+                      ? formatCallPreview(message.content)
+                      : message.content,
                   lastMessageType: message.type,
                   lastActivityAt: message.createdAt,
                 }
@@ -90,9 +94,21 @@ export default function ChatSidebar({
       )
     }
 
+    const onMessageNew = (message: {
+      conversationId?: string
+      content: string
+      type: "TEXT" | "IMAGE" | "CALL"
+      createdAt: string
+    }) => {
+      if (!message.conversationId) return
+      onNotif({ conversationId: message.conversationId, message })
+    }
+
     socket.on("notification:message", onNotif)
+    socket.on("message:new", onMessageNew)
     return () => {
       socket.off("notification:message", onNotif)
+      socket.off("message:new", onMessageNew)
     }
   }, [socket])
 
@@ -134,9 +150,12 @@ export default function ChatSidebar({
               const active = c.conversationId === activeConversationId
               const unread = active ? 0 : unreadByConvo[c.conversationId] ?? 0
               const isImage = c.lastMessageType === "IMAGE"
+              const isCall = c.lastMessageType === "CALL"
               const preview = isImage
                 ? "Photo"
-                : c.lastMessageText || "New match — say hi!"
+                : isCall
+                  ? c.lastMessageText || "Call"
+                  : c.lastMessageText || "New match — say hi!"
 
               return (
                 <li key={c.conversationId}>
@@ -199,6 +218,9 @@ export default function ChatSidebar({
                         >
                           {isImage && (
                             <Camera className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          )}
+                          {isCall && (
+                            <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                           )}
                           <span className="truncate">{preview}</span>
                         </p>

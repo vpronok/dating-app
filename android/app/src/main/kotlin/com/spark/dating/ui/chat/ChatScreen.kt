@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PhoneMissed
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
@@ -91,6 +92,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import com.spark.dating.data.ApiResult
+import com.spark.dating.data.CallLogFormatter
 import com.spark.dating.data.ChatMessageDto
 import com.spark.dating.data.MatchOtherUserDto
 import com.spark.dating.data.SocketWalletUpdate
@@ -586,6 +588,7 @@ fun ChatScreen(
               isMine = msg.senderId == currentUserId,
               onImageClick = { zoomImageUrl = it },
               onUnlockClick = onOpenWallet,
+              onCallBack = onStartCall,
             )
           }
 
@@ -863,7 +866,85 @@ private fun MessageBubble(
   isMine: Boolean,
   onImageClick: (String) -> Unit,
   onUnlockClick: () -> Unit,
+  onCallBack: (String) -> Unit,
 ) {
+  if (message.type == "CALL") {
+    val callInfo = remember(message.content, isMine) {
+      CallLogFormatter.parse(message.content, isMine)
+    }
+    val localTime = remember(message.createdAt) {
+      CallLogFormatter.formatLocalTime(message.createdAt)
+    }
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+    ) {
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (callInfo.isMissed) SparkRed.copy(alpha = 0.08f) else Color.White,
+        border = BorderStroke(
+          1.dp,
+          if (callInfo.isMissed) SparkRed.copy(alpha = 0.30f) else SparkSlate200,
+        ),
+        modifier = Modifier
+          .widthIn(min = 210.dp, max = 285.dp)
+          .clickable { onCallBack(callInfo.mode) },
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(38.dp)
+              .clip(CircleShape)
+              .background(
+                if (callInfo.isMissed) SparkRed.copy(alpha = 0.14f)
+                else SparkPinkSoft,
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = when {
+                callInfo.isMissed -> Icons.AutoMirrored.Filled.PhoneMissed
+                callInfo.isVideo -> Icons.Filled.Videocam
+                else -> Icons.Filled.Call
+              },
+              contentDescription = callInfo.title,
+              tint = if (callInfo.isMissed) SparkRed else SparkPink,
+              modifier = Modifier.size(19.dp),
+            )
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = callInfo.title,
+              fontSize = 13.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = if (callInfo.isMissed) SparkRed else SparkSlate900,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            val meta = listOfNotNull(
+              callInfo.subtitle?.takeIf { it.isNotBlank() },
+              localTime.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (meta.isNotBlank()) {
+              Text(
+                text = meta,
+                fontSize = 11.5.sp,
+                color = SparkSlate500,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+      }
+    }
+    return
+  }
+
   Row(
     modifier = Modifier.fillMaxWidth(),
     horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
@@ -913,7 +994,9 @@ private fun MessageBubble(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            val shortTime = message.createdAt.takeIf { it.length >= 16 }?.substring(11, 16) ?: ""
+            val shortTime = remember(message.createdAt) {
+              CallLogFormatter.formatLocalTime(message.createdAt)
+            }
             if (shortTime.isNotBlank()) {
               Text(
                 shortTime,

@@ -160,6 +160,143 @@ export function CallProvider({
   const activeCallRef = useRef<ActiveCallState | null>(null)
   const qualityRef = useRef<VideoCallQuality>("DATA_SAVER")
   const peerDisconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const browserNotifRef = useRef<Notification | null>(null)
+
+  // Unlock Web Audio & politely ask Browser Notification permission on first user interaction
+  useEffect(() => {
+    function unlockAudioAndNotify() {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext
+        if (AudioCtx) {
+          if (!audioCtxRef.current) {
+            audioCtxRef.current = new AudioCtx()
+          }
+          if (audioCtxRef.current.state === "suspended") {
+            audioCtxRef.current.resume().catch(() => {})
+          }
+        }
+      } catch {
+        // ignore audio context restrictions
+      }
+      if (
+        typeof Notification !== "undefined" &&
+        Notification.permission === "default"
+      ) {
+        Notification.requestPermission().catch(() => {})
+      }
+    }
+
+    window.addEventListener("pointerdown", unlockAudioAndNotify, { once: true })
+    window.addEventListener("keydown", unlockAudioAndNotify, { once: true })
+    return () => {
+      window.removeEventListener("pointerdown", unlockAudioAndNotify)
+      window.removeEventListener("keydown", unlockAudioAndNotify)
+    }
+  }, [])
+
+  // Play pleasant synthesized incoming ringtone + Browser Notification + flashing tab title while ringing
+  useEffect(() => {
+    if (!incoming || activeCall) {
+      if (browserNotifRef.current) {
+        browserNotifRef.current.close()
+        browserNotifRef.current = null
+      }
+      return
+    }
+
+    const playChimeBurst = () => {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext
+        if (!AudioCtx) return
+        if (!audioCtxRef.current) {
+          audioCtxRef.current = new AudioCtx()
+        }
+        const ctx = audioCtxRef.current
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {})
+        }
+        const now = ctx.currentTime
+        const notes = [
+          { start: 0, dur: 0.35, f1: 523.25, f2: 659.25 },
+          { start: 0.45, dur: 0.45, f1: 587.33, f2: 783.99 },
+        ]
+        for (const n of notes) {
+          const osc1 = ctx.createOscillator()
+          const osc2 = ctx.createOscillator()
+          const gain = ctx.createGain()
+          osc1.type = "sine"
+          osc2.type = "sine"
+          osc1.frequency.setValueAtTime(n.f1, now + n.start)
+          osc2.frequency.setValueAtTime(n.f2, now + n.start)
+          gain.gain.setValueAtTime(0.001, now + n.start)
+          gain.gain.exponentialRampToValueAtTime(0.14, now + n.start + 0.04)
+          gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur)
+          osc1.connect(gain)
+          osc2.connect(gain)
+          gain.connect(ctx.destination)
+          osc1.start(now + n.start)
+          osc2.start(now + n.start)
+          osc1.stop(now + n.start + n.dur + 0.02)
+          osc2.stop(now + n.start + n.dur + 0.02)
+        }
+      } catch {
+        // ignore if audio blocked
+      }
+    }
+
+    playChimeBurst()
+    const ringInterval = setInterval(playChimeBurst, 2200)
+
+    // Flash browser tab title so user notices even in another tab
+    const origTitle = document.title
+    const callLabel = incoming.mode === "VIDEO" ? "Video call" : "Voice call"
+    let flash = true
+    document.title = `Incoming ${callLabel} · ${incoming.caller.displayName}`
+    const titleInterval = setInterval(() => {
+      flash = !flash
+      document.title = flash
+        ? `Incoming ${callLabel} · ${incoming.caller.displayName}`
+        : origTitle
+    }, 1000)
+
+    // Native browser desktop notification (especially helpful when tab is in background)
+    if (
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted"
+    ) {
+      try {
+        const notif = new Notification(`Incoming ${callLabel} · SparkLovo`, {
+          body: `${incoming.caller.displayName} is calling you…`,
+          tag: `spark-call-${incoming.callId}`,
+          requireInteraction: true,
+        })
+        notif.onclick = () => {
+          window.focus()
+          notif.close()
+        }
+        browserNotifRef.current = notif
+      } catch {
+        // ignore notification API errors
+      }
+    }
+
+    return () => {
+      clearInterval(ringInterval)
+      clearInterval(titleInterval)
+      document.title = origTitle
+      if (browserNotifRef.current) {
+        browserNotifRef.current.close()
+        browserNotifRef.current = null
+      }
+    }
+  }, [incoming, activeCall])
 
   useEffect(() => {
     activeCallRef.current = activeCall
@@ -682,12 +819,26 @@ export function CallProvider({
     socket.on("call:low-balance", onLowBalance)
     socket.on("call:ended", onEnded)
 
+    const syncPending = () => {
+      if (socket.connected) socket.emit("call:sync")
+    }
+    const onVis = () => {
+      if (!document.hidden) syncPending()
+    }
+    socket.on("connect", syncPending)
+    window.addEventListener("focus", syncPending)
+    document.addEventListener("visibilitychange", onVis)
+    syncPending()
+
     return () => {
       socket.off("call:incoming", onIncoming)
       socket.off("call:accepted", onAccepted)
       socket.off("call:billing", onBilling)
       socket.off("call:low-balance", onLowBalance)
       socket.off("call:ended", onEnded)
+      socket.off("connect", syncPending)
+      window.removeEventListener("focus", syncPending)
+      document.removeEventListener("visibilitychange", onVis)
     }
   }, [cleanupRoom, connectLiveKit, socket])
 

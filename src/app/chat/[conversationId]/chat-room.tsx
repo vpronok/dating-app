@@ -10,13 +10,17 @@ import {
   Crown,
   ImagePlus,
   Lock,
+  Phone,
+  PhoneMissed,
   Send,
   Smile,
+  Video,
   X,
 } from "lucide-react"
 import { getSocket } from "@/lib/socket"
 import { useSocket } from "@/components/socket-provider"
 import { containsContactInfo } from "@/lib/contact-filter"
+import { formatCallSummary } from "@/lib/call-log"
 
 type ChatWallet = {
   coinBalance: number
@@ -32,7 +36,7 @@ type Message = {
   senderId: string
   content: string
   mediaUrl: string | null
-  type: "TEXT" | "IMAGE"
+  type: "TEXT" | "IMAGE" | "CALL"
   status?: "SENT" | "DELIVERED" | "READ"
   createdAt: string
   pending?: boolean
@@ -599,7 +603,50 @@ export default function ChatRoom({
                             : "rounded-2xl rounded-bl-sm border border-slate-200/80 bg-white text-slate-900"
                         } ${m.type === "IMAGE" ? "overflow-hidden p-1" : "px-4 py-2.5"}`}
                       >
-                        {m.type === "IMAGE" && m.mediaUrl ? (
+                        {m.type === "CALL" ? (
+                          (() => {
+                            const info = formatCallSummary(m.content, isMe)
+                            return (
+                              <div className="flex items-center gap-3 py-0.5">
+                                <div
+                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                                    isMe
+                                      ? "bg-white/20 text-white"
+                                      : info.isMissed
+                                        ? "bg-rose-100 text-rose-600"
+                                        : "bg-emerald-100 text-emerald-600"
+                                  }`}
+                                >
+                                  {info.isMissed ? (
+                                    <PhoneMissed className="h-4 w-4" />
+                                  ) : info.mode === "VIDEO" ? (
+                                    <Video className="h-4 w-4" />
+                                  ) : (
+                                    <Phone className="h-4 w-4" />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-sm font-semibold leading-tight">
+                                    {info.title}
+                                  </div>
+                                  <div
+                                    className={`mt-0.5 text-xs ${
+                                      isMe
+                                        ? "text-white/80"
+                                        : info.isMissed
+                                          ? "text-rose-500"
+                                          : "text-slate-500"
+                                    }`}
+                                  >
+                                    {info.subtitle
+                                      ? `${info.subtitle} · ${formatTime(m.createdAt)}`
+                                      : formatTime(m.createdAt)}
+                                  </div>
+                                </div>
+                              </div>
+                            )
+                          })()
+                        ) : m.type === "IMAGE" && m.mediaUrl ? (
                           <button
                             type="button"
                             onClick={() => setLightboxUrl(m.mediaUrl)}

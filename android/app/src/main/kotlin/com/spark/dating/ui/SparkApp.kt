@@ -44,10 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spark.dating.AppContainer
+import com.spark.dating.MainActivity
 import com.spark.dating.data.ApiResult
 import com.spark.dating.data.IncomingCallEvent
 import com.spark.dating.data.MatchOtherUserDto
@@ -89,8 +91,10 @@ fun SparkApp(container: AppContainer) {
   val repository = container.repository
   val socketManager = container.socketManager
 
+  val context = LocalContext.current
   val sessionState by container.sessionStore.sessionFlow.collectAsState(initial = null)
   val unreadByConvo by socketManager.unreadByConvo.collectAsState()
+  val pendingIncomingCall by socketManager.pendingIncomingCall.collectAsState()
   val totalUnread = unreadByConvo.values.sum()
 
   var me by remember { mutableStateOf<MeResponse?>(null) }
@@ -143,6 +147,26 @@ fun SparkApp(container: AppContainer) {
       activeCall = null
       initialTabResolved = false
     }
+  }
+
+  // Sync state-backed pending incoming call (survives screen-off & lock-screen wakeups)
+  LaunchedEffect(pendingIncomingCall, activeCall) {
+    val inc = pendingIncomingCall
+    if (inc != null) {
+      if (activeCall != null) {
+        socketManager.declineCall(inc.callId)
+      } else {
+        incomingCall = inc
+      }
+    } else if (incomingCall != null) {
+      incomingCall = null
+    }
+  }
+
+  // Toggle lock-screen visibility dynamically only while an incoming or active call is live
+  LaunchedEffect(incomingCall, activeCall) {
+    val activity = context as? MainActivity
+    activity?.setLockScreenCallVisibility(incomingCall != null || activeCall != null)
   }
 
   // Global Socket.io Voice & Video call listeners
@@ -289,7 +313,7 @@ fun SparkApp(container: AppContainer) {
     return
   }
 
-  if (me == null && loadingMe) {
+  if (me == null && loadingMe && incomingCall == null && activeCall == null) {
     Box(
       modifier = Modifier
         .fillMaxSize()

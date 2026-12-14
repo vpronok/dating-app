@@ -2,10 +2,11 @@ export const instant = false
 
 import { redirect } from "next/navigation"
 import Link from "next/link"
-import { BadgeCheck, Camera, ChevronRight } from "lucide-react"
+import { BadgeCheck, Camera, ChevronRight, Phone } from "lucide-react"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 import { hasPaidContactAccess, redactContactInfo } from "@/lib/contact-filter"
+import { formatCallPreview } from "@/lib/call-log"
 import { requireProfileOrRedirect } from "@/lib/require-profile"
 import AppNav from "@/components/app-nav"
 import MatchUnreadBadge from "./match-unread-badge"
@@ -118,9 +119,11 @@ export default async function MatchesPage() {
       const previewText =
         lastMsg?.type === "IMAGE"
           ? "Photo"
-          : lastMsg && lastMsg.senderId !== meId && !viewerHasPaidAccess
-            ? redactContactInfo(rawPreview).content
-            : rawPreview
+          : lastMsg?.type === "CALL"
+            ? formatCallPreview(lastMsg.content, lastMsg.senderId === meId)
+            : lastMsg && lastMsg.senderId !== meId && !viewerHasPaidAccess
+              ? redactContactInfo(rawPreview).content
+              : rawPreview
       return {
         conversationId,
         otherId: other.id,
@@ -130,6 +133,7 @@ export default async function MatchesPage() {
         photo: other.profile?.photos?.[0]?.url ?? null,
         unreadCount: conversationId ? unreadMap.get(conversationId) ?? 0 : 0,
         isImagePreview: lastMsg?.type === "IMAGE",
+        isCallPreview: lastMsg?.type === "CALL",
         preview: previewText,
         lastActivity: lastActivity.getTime(),
       }
@@ -218,6 +222,9 @@ export default async function MatchesPage() {
                     <p className="mt-0.5 flex items-center gap-1 truncate text-sm text-slate-500">
                       {r.isImagePreview && (
                         <Camera className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      )}
+                      {r.isCallPreview && (
+                        <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       )}
                       <span className="truncate">{r.preview}</span>
                     </p>

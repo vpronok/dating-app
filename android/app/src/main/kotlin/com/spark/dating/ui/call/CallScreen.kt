@@ -5,7 +5,13 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,6 +94,7 @@ import com.spark.dating.data.ApiResult
 import com.spark.dating.data.IncomingCallEvent
 import com.spark.dating.data.SparkRepository
 import com.spark.dating.data.resolveMediaUrl
+import com.spark.dating.push.PushNotificationHelper
 import com.spark.dating.ui.theme.SparkAmber
 import com.spark.dating.ui.theme.SparkGreen
 import com.spark.dating.ui.theme.SparkPink
@@ -440,6 +447,49 @@ fun IncomingCallOverlay(
   onAcceptVideo: () -> Unit,
   onDecline: () -> Unit,
 ) {
+  val context = LocalContext.current
+
+  // Play device ringtone + gentle repeating vibration while ringing, and hand off
+  // cleanly from any lock-screen notification ringtone so there is no double-ring echo.
+  DisposableEffect(incoming.callId) {
+    PushNotificationHelper.cancelIncomingCallNotification(context)
+
+    val ringtone = runCatching {
+      val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+      RingtoneManager.getRingtone(context, uri)?.apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          isLooping = true
+        }
+        audioAttributes = AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .build()
+        play()
+      }
+    }.getOrNull()
+
+    val vibrator = runCatching {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+        vm?.defaultVibrator
+      } else {
+        @Suppress("DEPRECATION")
+        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+      }
+    }.getOrNull()
+
+    runCatching {
+      val pattern = longArrayOf(0L, 650L, 450L, 650L, 1200L)
+      vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+    }
+
+    onDispose {
+      runCatching { ringtone?.stop() }
+      runCatching { vibrator?.cancel() }
+    }
+  }
+
   Box(
     modifier = Modifier
       .fillMaxSize()

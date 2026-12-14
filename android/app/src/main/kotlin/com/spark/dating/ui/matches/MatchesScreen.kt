@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PhoneMissed
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.spark.dating.data.ApiResult
+import com.spark.dating.data.CallLogFormatter
 import com.spark.dating.data.LastMessageDto
 import com.spark.dating.data.MatchItemDto
 import com.spark.dating.data.MatchOtherUserDto
@@ -386,6 +390,31 @@ private fun MatchRowCard(
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
+          }
+          last.type == "CALL" -> {
+            val callInfo = CallLogFormatter.parse(last.content, last.senderId == currentUserId)
+            val preview = CallLogFormatter.formatPreview(last.content, last.senderId == currentUserId)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = when {
+                  callInfo.isMissed -> Icons.AutoMirrored.Filled.PhoneMissed
+                  callInfo.isVideo -> Icons.Filled.Videocam
+                  else -> Icons.Filled.Call
+                },
+                contentDescription = null,
+                tint = if (callInfo.isMissed) SparkRed else SparkSlate500,
+                modifier = Modifier.size(14.dp),
+              )
+              Spacer(Modifier.width(5.dp))
+              Text(
+                preview,
+                color = if (callInfo.isMissed) SparkRed else if (unreadCount > 0) SparkSlate900 else SparkSlate500,
+                fontWeight = if (unreadCount > 0 || callInfo.isMissed) FontWeight.SemiBold else FontWeight.Normal,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
           last.type == "IMAGE" -> {
             Row(verticalAlignment = Alignment.CenterVertically) {

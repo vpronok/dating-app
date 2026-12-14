@@ -1,6 +1,7 @@
 package com.spark.dating.data
 
 import android.content.Context
+import android.os.PowerManager
 import com.spark.dating.BuildConfig
 import com.spark.dating.push.PushNotificationHelper
 import io.socket.client.Ack
@@ -135,6 +136,9 @@ class SocketManager(
   private val _incomingCalls = MutableSharedFlow<IncomingCallEvent>(extraBufferCapacity = 8)
   val incomingCalls: SharedFlow<IncomingCallEvent> = _incomingCalls.asSharedFlow()
 
+  private val _pendingIncomingCall = MutableStateFlow<IncomingCallEvent?>(null)
+  val pendingIncomingCall: StateFlow<IncomingCallEvent?> = _pendingIncomingCall.asStateFlow()
+
   private val _callAccepted = MutableSharedFlow<CallAcceptedEvent>(extraBufferCapacity = 8)
   val callAccepted: SharedFlow<CallAcceptedEvent> = _callAccepted.asSharedFlow()
 
@@ -162,7 +166,24 @@ class SocketManager(
         PushNotificationHelper.cancelConversationNotification(context, active)
         markConversationRead(active)
       }
+      syncPendingCall()
     }
+  }
+
+  fun syncPendingCall() {
+    val s = socket
+    if (s != null && s.connected()) {
+      s.emit("call:sync")
+    } else {
+      scope.launch { connect() }
+    }
+  }
+
+  fun clearPendingIncomingCall(callId: String? = null) {
+    if (callId == null || _pendingIncomingCall.value?.callId == callId) {
+      _pendingIncomingCall.value = null
+    }
+    PushNotificationHelper.cancelIncomingCallNotification(context)
   }
 
   suspend fun refreshUnread() {
@@ -195,6 +216,7 @@ class SocketManager(
       _connected.value = true
       scope.launch { refreshUnread() }
       activeConversationId?.let { joinConversation(it) }
+      instance.emit("call:sync")
     }
 
     instance.on(Socket.EVENT_DISCONNECT) {
@@ -225,10 +247,10 @@ class SocketManager(
           ?: "New message"
         val msgObj = obj.optJSONObject("message")
         val msgType = msgObj?.optString("type", "TEXT") ?: "TEXT"
-        val preview = if (msgType == "IMAGE") {
-          "Sent you a photo"
-        } else {
-          msgObj?.optString("content").takeIf { !it.isNullOrBlank() } ?: "Sent you a message"
+        val preview = when (msgType) {
+          "IMAGE" -> "Sent you a photo"
+          "CALL" -> CallLogFormatter.formatPreview(msgObj?.optString("content"), isMine = false)
+          else -> msgObj?.optString("content").takeIf { !it.isNullOrBlank() } ?: "Sent you a message"
         }
         PushNotificationHelper.showMessageNotification(
           context = context,
@@ -291,8 +313,11 @@ class SocketManager(
         callerPhoto = callerObj?.optString("photo")?.takeIf { it.isNotBlank() && it != "null" },
         callerVerified = callerObj?.optBoolean("isVerified", false) ?: false,
       )
+      _pendingIncomingCall.value = evt
       _incomingCalls.tryEmit(evt)
-      if (!appInForeground) {
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      val isScreenOn = pm?.isInteractive ?: true
+      if (!appInForeground || !isScreenOn) {
         PushNotificationHelper.showIncomingCallNotification(
           context = context,
           conversationId = convoId,
@@ -350,6 +375,10 @@ class SocketManager(
       val obj = args.firstOrNull() as? JSONObject ?: return@on
       val callId = obj.optString("callId")
       if (callId.isBlank()) return@on
+      if (_pendingIncomingCall.value?.callId == callId) {
+        _pendingIncomingCall.value = null
+      }
+      PushNotificationHelper.cancelIncomingCallNotification(context)
       _callEnded.tryEmit(
         CallEndedEvent(
           callId = callId,
@@ -371,6 +400,8 @@ class SocketManager(
     _connected.value = false
     _onlineUsers.value = emptyMap()
     _unreadByConvo.value = emptyMap()
+    _pendingIncomingCall.value = null
+    PushNotificationHelper.cancelIncomingCallNotification(context)
     activeConversationId = null
   }
 
@@ -509,6 +540,7 @@ class SocketManager(
   }
 
   suspend fun acceptCall(callId: String): Pair<Boolean, String?> {
+    clearPendingIncomingCall(callId)
     val s = socket
     if (s == null || !s.connected()) {
       scope.launch { connect() }
@@ -528,6 +560,7 @@ class SocketManager(
   }
 
   fun declineCall(callId: String) {
+    clearPendingIncomingCall(callId)
     socket?.emit("call:decline", JSONObject().put("callId", callId))
   }
 

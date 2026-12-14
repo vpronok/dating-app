@@ -157,10 +157,6 @@ export async function sendIncomingCallPush(pool, {
             body: JSON.stringify({
               message: {
                 token: device.token,
-                notification: {
-                  title: `Incoming ${callLabel} · SparkLovo`,
-                  body: `${callerName || "Someone"} is calling you…`,
-                },
                 data: {
                   type: "INCOMING_CALL",
                   conversationId,
@@ -171,9 +167,6 @@ export async function sendIncomingCallPush(pool, {
                 android: {
                   priority: "high",
                   ttl: "40s",
-                  notification: {
-                    channel_id: "spark_calls",
-                  },
                 },
               },
             }),

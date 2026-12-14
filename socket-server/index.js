@@ -155,6 +155,72 @@ async function chargeCallMinute(call) {
   }
 }
 
+function buildIncomingCallPayload(call) {
+  return {
+    callId: call.callId,
+    conversationId: call.conversationId,
+    roomName: call.roomName,
+    mode: call.mode,
+    coinsPerMinute: call.coinsPerMinute,
+    caller: call.callerSnapshot || {
+      id: call.callerId,
+      displayName: "SparkLovo Member",
+      photo: null,
+      isVerified: false,
+    },
+  }
+}
+
+async function persistCallLogMessage(call, reason, durationSeconds) {
+  try {
+    let outcome = "MISSED"
+    if (call.connectedAt) {
+      outcome = "COMPLETED"
+    } else if (reason === "DECLINED") {
+      outcome = "DECLINED"
+    } else if (reason === "CANCELLED") {
+      outcome = "CANCELLED"
+    } else {
+      outcome = "MISSED"
+    }
+
+    const content = JSON.stringify({
+      mode: call.mode,
+      outcome,
+      durationSeconds,
+    })
+
+    const { rows } = await pool.query(
+      `INSERT INTO "Message" (id, "conversationId", "senderId", content, "mediaUrl", type, status, "createdAt")
+       VALUES (gen_random_uuid(), $1, $2, $3, NULL, 'CALL'::"MessageType", 'READ', now())
+       RETURNING id, "conversationId", "senderId", content, "mediaUrl", type, status, "createdAt"`,
+      [call.conversationId, call.callerId, content]
+    )
+    const callMessage = rows[0]
+    if (!callMessage) return
+
+    await pool.query(
+      `UPDATE "Conversation" SET "lastMessageAt" = now() WHERE id = $1`,
+      [call.conversationId]
+    )
+
+    io.to(`user:${call.callerId}`).emit("message:new", callMessage)
+    io.to(`user:${call.calleeId}`).emit("message:new", callMessage)
+
+    // Notify callee of missed call (updates sidebar preview / unread badge when away from chat)
+    if (outcome === "MISSED" || outcome === "CANCELLED") {
+      const senderName = call.callerSnapshot?.displayName || "SparkLovo Member"
+      io.to(`user:${call.calleeId}`).emit("notification:message", {
+        conversationId: call.conversationId,
+        senderName,
+        message: callMessage,
+      })
+    }
+  } catch (e) {
+    console.error("persistCallLogMessage error", e)
+  }
+}
+
 function finalizeCall(callId, reason = "ENDED") {
   const call = activeCalls.get(callId)
   if (!call) return
@@ -182,6 +248,9 @@ function finalizeCall(callId, reason = "ENDED") {
   }
   io.to(`user:${call.callerId}`).emit("call:ended", payload)
   io.to(`user:${call.calleeId}`).emit("call:ended", payload)
+
+  // Save WhatsApp-style call log message in chat timeline (non-blocking)
+  persistCallLogMessage(call, reason, durationSeconds)
 }
 
 // --- Auth middleware ---
@@ -275,7 +344,21 @@ io.on("connection", (socket) => {
       clearTimeout(pendingTimer)
       existingCall.disconnectTimers.delete(userId)
     }
+    // If someone is currently ringing this user while their phone screen was off, immediately deliver call:incoming
+    if (existingCall && existingCall.status === "RINGING" && existingCall.calleeId === userId) {
+      socket.emit("call:incoming", buildIncomingCallPayload(existingCall))
+    }
   }
+
+  // Allow client (e.g. Android waking from screen-off or tapping call notification) to pull any ringing call
+  socket.on("call:sync", () => {
+    const cid = userActiveCall.get(userId)
+    if (!cid) return
+    const existing = activeCalls.get(cid)
+    if (existing && existing.status === "RINGING" && existing.calleeId === userId) {
+      socket.emit("call:incoming", buildIncomingCallPayload(existing))
+    }
+  })
 
   // Register presence:query synchronously so immediate queries on connect are never missed
   socket.on("presence:query", async ({ userIds }, ack) => {
@@ -663,6 +746,13 @@ io.on("connection", (socket) => {
       const callerProfile = profileRes.rows[0]
       const callerName = callerProfile?.displayName ?? "SparkLovo Member"
 
+      const callerSnapshot = {
+        id: userId,
+        displayName: callerName,
+        photo: callerProfile?.photo ?? null,
+        isVerified: Boolean(callerProfile?.isVerified),
+      }
+
       const call = {
         callId,
         conversationId,
@@ -673,6 +763,7 @@ io.on("connection", (socket) => {
         status: "RINGING",
         coinsPerMinute,
         callerIsPremium,
+        callerSnapshot,
         minutesBilled: 0,
         connectedAt: null,
         ringTimer: null,
@@ -690,19 +781,7 @@ io.on("connection", (socket) => {
       userActiveCall.set(userId, callId)
       userActiveCall.set(calleeId, callId)
 
-      io.to(`user:${calleeId}`).emit("call:incoming", {
-        callId,
-        conversationId,
-        roomName,
-        mode: callMode,
-        coinsPerMinute,
-        caller: {
-          id: userId,
-          displayName: callerName,
-          photo: callerProfile?.photo ?? null,
-          isVerified: Boolean(callerProfile?.isVerified),
-        },
-      })
+      io.to(`user:${calleeId}`).emit("call:incoming", buildIncomingCallPayload(call))
 
       if (isFcmConfigured()) {
         pubClient

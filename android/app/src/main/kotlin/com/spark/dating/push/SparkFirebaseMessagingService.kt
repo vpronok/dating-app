@@ -39,6 +39,7 @@ class SparkFirebaseMessagingService : FirebaseMessagingService() {
 
     when (type) {
       "INCOMING_CALL" -> {
+        (application as? SparkApplication)?.container?.socketManager?.syncPendingCall()
         PushNotificationHelper.showIncomingCallNotification(
           context = applicationContext,
           conversationId = convoId,

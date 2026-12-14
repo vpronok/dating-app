@@ -5,6 +5,7 @@ import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 import { getAppSettings } from "@/lib/app-settings"
 import { hasPaidContactAccess, redactContactInfo } from "@/lib/contact-filter"
+import { formatCallPreview } from "@/lib/call-log"
 import { requireProfileOrRedirect } from "@/lib/require-profile"
 import AppNav from "@/components/app-nav"
 import ChatSidebar, { type SidebarConversation } from "./chat-sidebar"
@@ -134,7 +135,9 @@ export default async function ChatPage({
       const lastActivity =
         m.conversation.lastMessageAt ?? lastMsg?.createdAt ?? m.createdAt
       let previewText = lastMsg?.content ?? null
-      if (
+      if (lastMsg?.type === "CALL" && previewText) {
+        previewText = formatCallPreview(previewText, lastMsg.senderId === meId)
+      } else if (
         previewText &&
         lastMsg?.senderId !== meId &&
         lastMsg?.type === "TEXT" &&
@@ -149,7 +152,8 @@ export default async function ChatPage({
         otherPhoto: otherUser.profile?.photos?.[0]?.url ?? null,
         otherVerified: otherUser.profile?.isVerified ?? false,
         lastMessageText: previewText,
-        lastMessageType: (lastMsg?.type as "TEXT" | "IMAGE" | undefined) ?? null,
+        lastMessageType:
+          (lastMsg?.type as "TEXT" | "IMAGE" | "CALL" | undefined) ?? null,
         lastActivityAt: lastActivity.toISOString(),
       }
     })

@@ -1,12 +1,15 @@
 package com.spark.dating.push
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -25,8 +28,10 @@ import com.spark.dating.R
 object PushNotificationHelper {
   const val CHANNEL_MATCHES = "spark_default"
   const val CHANNEL_MESSAGES = "spark_messages"
-  const val CHANNEL_CALLS = "spark_calls"
+  const val CHANNEL_CALLS = "spark_calls_v2"
   const val EXTRA_CONVERSATION_ID = "spark_conversation_id"
+  const val EXTRA_INCOMING_CALL = "spark_incoming_call"
+  const val CALL_NOTIFICATION_ID = 9001
 
   fun ensureNotificationChannels(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -51,6 +56,12 @@ object PushNotificationHelper {
       enableVibration(true)
     }
 
+    val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+    val ringtoneAttrs = AudioAttributes.Builder()
+      .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+      .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+      .build()
+
     val callChannel = NotificationChannel(
       CHANNEL_CALLS,
       "Voice & Video Calls",
@@ -58,6 +69,10 @@ object PushNotificationHelper {
     ).apply {
       description = "Incoming SparkLovo voice and video call alerts."
       enableVibration(true)
+      vibrationPattern = longArrayOf(0L, 650L, 450L, 650L, 450L)
+      setSound(ringtoneUri, ringtoneAttrs)
+      lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+      setBypassDnd(true)
     }
 
     manager.createNotificationChannels(listOf(matchChannel, messageChannel, callChannel))
@@ -172,31 +187,47 @@ object PushNotificationHelper {
     ensureNotificationChannels(context)
 
     val intent = Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+        Intent.FLAG_ACTIVITY_CLEAR_TOP
       putExtra(EXTRA_CONVERSATION_ID, conversationId)
+      putExtra(EXTRA_INCOMING_CALL, true)
     }
-    val reqCode = ("call_$conversationId").hashCode()
     val pendingIntent = PendingIntent.getActivity(
       context,
-      reqCode,
+      CALL_NOTIFICATION_ID,
       intent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+    val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
     val label = if (mode == "AUDIO") "Voice call" else "Video call"
     val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
       .setSmallIcon(R.drawable.ic_notification)
       .setColor(0xFFEC4899.toInt())
       .setContentTitle("Incoming $label · SparkLovo")
       .setContentText("${callerName.ifBlank { "Someone" }} is calling you…")
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setPriority(NotificationCompat.PRIORITY_MAX)
       .setCategory(NotificationCompat.CATEGORY_CALL)
-      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setSound(ringtoneUri)
+      .setVibrate(longArrayOf(0L, 650L, 450L, 650L, 450L))
+      .setOngoing(true)
       .setAutoCancel(true)
+      .setTimeoutAfter(42_000L)
       .setContentIntent(pendingIntent)
-      .build()
+      .setFullScreenIntent(pendingIntent, true)
+      .build().apply {
+        flags = flags or Notification.FLAG_INSISTENT
+      }
 
     runCatching {
-      NotificationManagerCompat.from(context).notify(reqCode, notification)
+      NotificationManagerCompat.from(context).notify(CALL_NOTIFICATION_ID, notification)
+    }
+  }
+
+  fun cancelIncomingCallNotification(context: Context) {
+    runCatching {
+      NotificationManagerCompat.from(context).cancel(CALL_NOTIFICATION_ID)
     }
   }
 

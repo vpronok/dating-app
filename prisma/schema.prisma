@@ -394,6 +394,7 @@ enum UserRole {
 enum MessageType {
   TEXT
   IMAGE
+  CALL
 }
 
 enum PhotoStatus {
