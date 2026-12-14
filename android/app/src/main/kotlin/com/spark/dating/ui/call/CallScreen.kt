@@ -162,11 +162,11 @@ private data class VideoQualityPreset(
 private val QUALITY_PRESETS = listOf(
   VideoQualityPreset(
     key = "DATA_SAVER",
-    shortLabel = "360p",
-    label = "Data Saver (360p)",
-    description = "Default · Low mobile data (~2.5 MB/min)",
-    capture = VideoCaptureParameter(640, 360, 20, adaptOutputToDimensions = true),
-    encoding = VideoEncoding(250_000, 20),
+    shortLabel = "240p",
+    label = "Data Saver (240p)",
+    description = "Default · Ultra-low mobile data (~1.2 MB/min)",
+    capture = VideoCaptureParameter(426, 240, 15, adaptOutputToDimensions = true),
+    encoding = VideoEncoding(150_000, 15),
     simulcast = false,
     simulcastLayers = emptyList(),
     receiveQuality = VideoQuality.LOW,
@@ -186,11 +186,11 @@ private val QUALITY_PRESETS = listOf(
     key = "HD",
     shortLabel = "720p",
     label = "High Quality (720p)",
-    description = "Crisp HD — best on Wi-Fi",
+    description = "Crisp HD — best on Wi-Fi (~13 MB/min)",
     capture = VideoCaptureParameter(1280, 720, 30, adaptOutputToDimensions = true),
-    encoding = VideoEncoding(1_500_000, 30),
+    encoding = VideoEncoding(1_800_000, 30),
     simulcast = true,
-    simulcastLayers = listOf(VideoPreset169.H360, VideoPreset169.H540),
+    simulcastLayers = listOf(VideoPreset169.H180, VideoPreset169.H360, VideoPreset169.H540),
     receiveQuality = VideoQuality.HIGH,
   ),
   VideoQualityPreset(
@@ -666,11 +666,17 @@ fun ActiveCallScreen(
 
         val currentPos = if (isFrontCamera) CameraPosition.FRONT else CameraPosition.BACK
 
-        // Detach local renderer before changing camera capture format so Camera2 never races
+        // Detach local renderer and EXPLICITLY unpublish & stop the old track so LiveKit
+        // creates a brand-new LocalVideoTrack with the updated resolution & bitrate
+        // (setCameraEnabled(false) only mutes the old track without changing resolution!).
         localVideoTrack = null
-        if (camEnabled) {
+        val oldTrack = targetRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track
+        if (oldTrack != null) {
+          runCatching { targetRoom.localParticipant.unpublishTrack(oldTrack, stopOnUnpublish = true) }
+          delay(200)
+        } else if (camEnabled) {
           runCatching { targetRoom.localParticipant.setCameraEnabled(false) }
-          delay(180)
+          delay(150)
         }
 
         targetRoom.videoTrackCaptureDefaults = LocalVideoTrackOptions(
@@ -786,8 +792,8 @@ fun ActiveCallScreen(
               preset.key != "AUDIO_ONLY" &&
               ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
-            val captureParams = preset.capture ?: VideoCaptureParameter(640, 360, 20, adaptOutputToDimensions = true)
-            val encoding = preset.encoding ?: VideoEncoding(250_000, 20)
+            val captureParams = preset.capture ?: VideoCaptureParameter(426, 240, 15, adaptOutputToDimensions = true)
+            val encoding = preset.encoding ?: VideoEncoding(150_000, 15)
 
             statusNote = "3/4 Initializing call engine…"
             delay(32)

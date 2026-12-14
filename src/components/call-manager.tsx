@@ -13,6 +13,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import type { Socket } from "socket.io-client"
 import {
+  createLocalVideoTrack,
   RemoteTrackPublication,
   Room,
   RoomEvent,
@@ -108,7 +109,7 @@ function getPreset(q: VideoCallQuality) {
 }
 
 function shortQualityLabel(q: VideoCallQuality) {
-  if (q === "DATA_SAVER") return "360p"
+  if (q === "DATA_SAVER") return "240p"
   if (q === "STANDARD") return "480p"
   if (q === "HD") return "720p"
   return "Audio"
@@ -116,8 +117,7 @@ function shortQualityLabel(q: VideoCallQuality) {
 
 function formatResLabel(w: number, h: number) {
   if (!w || !h) return null
-  const shortSide = Math.min(w, h)
-  return `${shortSide}p`
+  return `${w}×${h}`
 }
 
 export function CallProvider({
@@ -270,6 +270,16 @@ export function CallProvider({
     return () => clearInterval(t)
   }, [activeCall?.phase])
 
+  // Lock page scrolling completely while in an active call
+  useEffect(() => {
+    if (!activeCall) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [activeCall])
+
   // Apply chosen quality to INCOMING remote video subscriptions
   const applyRemoteReceiveQuality = useCallback(
     (room: Room, nextQuality: VideoCallQuality) => {
@@ -327,15 +337,21 @@ export function CallProvider({
     if (!foundVideo) setRemoteRes(null)
   }, [])
 
-  // Apply chosen quality to BOTH outgoing camera (real republish!) and incoming remote tracks
+  // Apply chosen quality to BOTH outgoing camera (real unpublish + create + publish!) and incoming remote tracks
   const applyVideoQuality = useCallback(
     async (room: Room, nextQuality: VideoCallQuality, wantVideo: boolean) => {
       setQuality(nextQuality)
       qualityRef.current = nextQuality
       applyRemoteReceiveQuality(room, nextQuality)
 
+      const existingPub = room.localParticipant.getTrackPublication(Track.Source.Camera)
+
       if (!wantVideo || nextQuality === "AUDIO_ONLY") {
-        await room.localParticipant.setCameraEnabled(false).catch(() => {})
+        if (existingPub?.track) {
+          await room.localParticipant.unpublishTrack(existingPub.track, true).catch(() => {})
+        } else {
+          await room.localParticipant.setCameraEnabled(false).catch(() => {})
+        }
         setCamEnabled(false)
         setLocalRes(null)
         return
@@ -344,48 +360,48 @@ export function CallProvider({
       const preset = getPreset(nextQuality)
       setSwitchingQuality(true)
       try {
-        // In livekit-client, setCameraEnabled(true, opts) is a no-op when camera is ALREADY on.
-        // Force a clean unpublish -> republish so the new resolution, FPS, and bitrate actually take effect!
-        if (room.localParticipant.isCameraEnabled) {
-          await room.localParticipant.setCameraEnabled(false).catch(() => {})
+        // Explicitly unpublish & stop the old camera track so the browser genuinely
+        // reopens the camera and WebRTC encoder at the new resolution & bitrate!
+        if (existingPub?.track) {
+          await room.localParticipant.unpublishTrack(existingPub.track, true).catch(() => {})
           await new Promise((r) => setTimeout(r, 150))
         }
+
+        const newTrack = await createLocalVideoTrack({
+          resolution: {
+            width: preset.width,
+            height: preset.height,
+            frameRate: preset.frameRate,
+          },
+        })
 
         const useSimulcast = nextQuality !== "DATA_SAVER"
         const simulcastLayers =
           nextQuality === "HD"
-            ? [VideoPresets.h360, VideoPresets.h540]
+            ? [VideoPresets.h180, VideoPresets.h360, VideoPresets.h540]
             : nextQuality === "STANDARD"
               ? [VideoPresets.h180, VideoPresets.h360]
               : []
 
-        await room.localParticipant.setCameraEnabled(
-          true,
-          {
-            resolution: {
-              width: preset.width,
-              height: preset.height,
-              frameRate: preset.frameRate,
-            },
+        await room.localParticipant.publishTrack(newTrack, {
+          source: Track.Source.Camera,
+          simulcast: useSimulcast,
+          videoSimulcastLayers: simulcastLayers,
+          videoEncoding: {
+            maxBitrate: preset.maxBitrate,
+            maxFramerate: preset.frameRate,
           },
-          {
-            simulcast: useSimulcast,
-            videoSimulcastLayers: simulcastLayers,
-            videoEncoding: {
-              maxBitrate: preset.maxBitrate,
-              maxFramerate: preset.frameRate,
-            },
-          }
-        )
+        })
+
         setCamEnabled(true)
         setMediaWarning(null)
 
-        const localPub = room.localParticipant.getTrackPublication(Track.Source.Camera)
-        if (localPub?.track && localVideoRef.current) {
-          localPub.track.attach(localVideoRef.current)
+        if (localVideoRef.current) {
+          newTrack.attach(localVideoRef.current)
         }
         syncRemoteTracks(room)
-      } catch {
+      } catch (err) {
+        console.warn("Camera publish failed:", err)
         setCamEnabled(false)
         setLocalRes(null)
         setMediaWarning("Camera unavailable or blocked by browser permissions.")
@@ -973,9 +989,9 @@ export function CallProvider({
         </div>
       )}
 
-      {/* Active / Ringing Call Fullscreen — Authentic Google Meet / Zoom Layout */}
+      {/* Active / Ringing Call Fullscreen — Locked 100% Inside One Browser Viewport (Zero Scroll) */}
       {activeCall && (
-        <div className="fixed inset-0 z-50 flex h-dvh w-screen flex-col overflow-hidden bg-[#202124] text-white select-none">
+        <div className="fixed inset-0 z-[100] flex h-screen max-h-dvh w-screen flex-col overflow-hidden bg-[#202124] text-white select-none">
           {/* Minimal 48px Header Strip */}
           <header className="flex h-12 shrink-0 items-center justify-between px-4 sm:px-6">
             <div className="flex items-center gap-2.5 text-xs text-[#BDC1C6]">
@@ -1037,18 +1053,18 @@ export function CallProvider({
             </div>
           )}
 
-          {/* Main Video Stage (Google Meet Grid or Spotlight) */}
-          <main className="relative flex min-h-0 flex-1 items-center justify-center px-3 py-2 sm:px-6 sm:py-3">
+          {/* Main Video Stage — Strictly Constrained to Remaining Viewport Height */}
+          <main className="relative min-h-0 flex-1 overflow-hidden px-3 py-2 sm:px-6 sm:py-3">
             <div
               className={
                 showSplitGrid
-                  ? "grid h-full w-full max-w-7xl grid-cols-1 gap-3 md:grid-cols-2 md:gap-4"
-                  : "relative flex h-full w-full max-w-6xl items-center justify-center"
+                  ? "mx-auto grid h-full min-h-0 w-full max-w-7xl grid-cols-1 grid-rows-[minmax(0,1fr)] gap-3 md:grid-cols-2 md:gap-4"
+                  : "relative mx-auto h-full min-h-0 w-full max-w-6xl"
               }
             >
               {/* Tile 1: Partner Video / Avatar Tile */}
               <div
-                className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-[#2C2E33] transition-shadow ${
+                className={`relative flex h-full min-h-0 w-full min-w-0 items-center justify-center overflow-hidden rounded-2xl bg-[#2C2E33] transition-shadow ${
                   remoteSpeaking
                     ? "ring-2 ring-emerald-400"
                     : "ring-1 ring-white/10"
@@ -1066,7 +1082,7 @@ export function CallProvider({
                     const v = e.currentTarget
                     setRemoteRes(formatResLabel(v.videoWidth, v.videoHeight))
                   }}
-                  className={`h-full w-full ${
+                  className={`absolute inset-0 h-full w-full ${
                     videoFitContain ? "object-contain bg-black" : "object-cover"
                   } ${remoteHasVideo ? "block" : "hidden"}`}
                 />
@@ -1105,7 +1121,7 @@ export function CallProvider({
                 )}
 
                 {/* Partner Tile Name & Live Quality Badge */}
-                <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-lg bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-lg bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
                   <span>{activeCall.otherName}</span>
                   {remoteRes && remoteHasVideo && (
                     <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
@@ -1115,12 +1131,12 @@ export function CallProvider({
                 </div>
               </div>
 
-              {/* Tile 2: Local "You" Tile (Full Side-by-Side Tile in Grid, or Floating PiP in Spotlight) */}
+              {/* Tile 2: Local "You" Tile (Equal Side-by-Side Tile in Grid, or Floating PiP in Spotlight) */}
               {activeCall.phase === "CONNECTED" && (
                 <div
                   className={
                     showSplitGrid
-                      ? `relative hidden h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-[#2C2E33] md:flex ${
+                      ? `relative hidden h-full min-h-0 w-full min-w-0 items-center justify-center overflow-hidden rounded-2xl bg-[#2C2E33] md:flex ${
                           localSpeaking
                             ? "ring-2 ring-emerald-400"
                             : "ring-1 ring-white/10"
@@ -1145,7 +1161,7 @@ export function CallProvider({
                       const v = e.currentTarget
                       setLocalRes(formatResLabel(v.videoWidth, v.videoHeight))
                     }}
-                    className={`h-full w-full -scale-x-100 object-cover ${
+                    className={`absolute inset-0 h-full w-full -scale-x-100 object-cover ${
                       camEnabled ? "block" : "hidden"
                     }`}
                   />
@@ -1161,7 +1177,7 @@ export function CallProvider({
                     </div>
                   )}
 
-                  <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-lg bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                  <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5 rounded-lg bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
                     <span>You</span>
                     {micMuted && <MicOff className="h-3 w-3 text-[#EA4335]" />}
                     {localRes && camEnabled && (

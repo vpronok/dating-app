@@ -14,12 +14,12 @@ export const VIDEO_CALL_QUALITY_OPTIONS: Array<{
 }> = [
   {
     value: "DATA_SAVER",
-    label: "Data Saver (360p)",
-    description: "Default · Low mobile data usage (~2.5 MB/min), smooth on 3G/4G",
-    width: 640,
-    height: 360,
-    frameRate: 20,
-    maxBitrate: 300_000,
+    label: "Data Saver (240p)",
+    description: "Default · Ultra-low mobile data (~1.2 MB/min), smooth on 3G/4G",
+    width: 426,
+    height: 240,
+    frameRate: 15,
+    maxBitrate: 150_000,
   },
   {
     value: "STANDARD",
@@ -33,11 +33,11 @@ export const VIDEO_CALL_QUALITY_OPTIONS: Array<{
   {
     value: "HD",
     label: "High Quality (720p)",
-    description: "Crisp HD video — best on Wi-Fi (~11 MB/min)",
+    description: "Crisp HD video — best on Wi-Fi (~13 MB/min)",
     width: 1280,
     height: 720,
     frameRate: 30,
-    maxBitrate: 1_500_000,
+    maxBitrate: 1_800_000,
   },
   {
     value: "AUDIO_ONLY",
