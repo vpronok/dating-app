@@ -39,21 +39,46 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun handleNotificationIntent(intent: Intent?) {
+    if (intent == null) return
     val container = (application as SparkApplication).container
-    if (intent != null && intent.getBooleanExtra(PushNotificationHelper.EXTRA_INCOMING_CALL, false)) {
+    val fcmType = intent.getStringExtra("type")
+    val isIncomingCall =
+      intent.getBooleanExtra(PushNotificationHelper.EXTRA_INCOMING_CALL, false) ||
+        fcmType == "INCOMING_CALL"
+    if (isIncomingCall) {
       setLockScreenCallVisibility(true)
+      PushNotificationHelper.cancelIncomingCallNotification(this)
+
+      val callId = intent.getStringExtra("callId").orEmpty()
+      val convoId = intent.getStringExtra(PushNotificationHelper.EXTRA_CONVERSATION_ID)
+        ?: intent.getStringExtra("conversationId").orEmpty()
+      val roomName = intent.getStringExtra("roomName").orEmpty()
+      if (callId.isNotBlank() && convoId.isNotBlank() && roomName.isNotBlank()) {
+        container.socketManager.hydrateIncomingCallFromPush(
+          callId = callId,
+          conversationId = convoId,
+          roomName = roomName,
+          mode = intent.getStringExtra("mode") ?: "VIDEO",
+          callerId = intent.getStringExtra("callerId").orEmpty(),
+          callerName = intent.getStringExtra("callerName") ?: "SparkLovo Member",
+          callerPhoto = intent.getStringExtra("callerPhoto"),
+          coinsPerMinute = intent.getStringExtra("coinsPerMinute")?.toIntOrNull() ?: 10,
+        )
+      }
+
       intent.removeExtra(PushNotificationHelper.EXTRA_INCOMING_CALL)
-      container.socketManager.syncPendingCall()
-      // Don't navigate away from incoming call overlay to chat yet
       intent.removeExtra(PushNotificationHelper.EXTRA_CONVERSATION_ID)
+      intent.removeExtra("type")
+      intent.removeExtra("conversationId")
+      container.socketManager.syncPendingCall()
       return
     }
-    val convoId = intent?.getStringExtra(PushNotificationHelper.EXTRA_CONVERSATION_ID)
-      ?: intent?.getStringExtra("conversationId")
+    val convoId = intent.getStringExtra(PushNotificationHelper.EXTRA_CONVERSATION_ID)
+      ?: intent.getStringExtra("conversationId")
     if (!convoId.isNullOrBlank()) {
       container.pendingNotificationConvoId.value = convoId
-      intent?.removeExtra(PushNotificationHelper.EXTRA_CONVERSATION_ID)
-      intent?.removeExtra("conversationId")
+      intent.removeExtra(PushNotificationHelper.EXTRA_CONVERSATION_ID)
+      intent.removeExtra("conversationId")
     }
   }
 

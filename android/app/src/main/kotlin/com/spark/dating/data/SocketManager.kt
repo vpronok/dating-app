@@ -110,7 +110,7 @@ class SocketManager(
   @Volatile
   private var activeConversationId: String? = null
   @Volatile
-  private var appInForeground: Boolean = true
+  private var appInForeground: Boolean = false
 
   private val _connected = MutableStateFlow(false)
   val connected: StateFlow<Boolean> = _connected.asStateFlow()
@@ -197,6 +197,33 @@ class SocketManager(
       _pendingIncomingCall.value = null
     }
     PushNotificationHelper.cancelIncomingCallNotification(context)
+  }
+
+  fun hydrateIncomingCallFromPush(
+    callId: String,
+    conversationId: String,
+    roomName: String,
+    mode: String,
+    callerId: String,
+    callerName: String,
+    callerPhoto: String?,
+    coinsPerMinute: Int,
+  ) {
+    if (callId.isBlank() || conversationId.isBlank() || roomName.isBlank()) return
+    if (_pendingIncomingCall.value?.callId == callId) return
+    val evt = IncomingCallEvent(
+      callId = callId,
+      conversationId = conversationId,
+      roomName = roomName,
+      mode = if (mode == "AUDIO") "AUDIO" else "VIDEO",
+      coinsPerMinute = coinsPerMinute,
+      callerId = callerId,
+      callerName = callerName.ifBlank { "SparkLovo Member" },
+      callerPhoto = callerPhoto?.takeIf { it.isNotBlank() && it != "null" },
+      callerVerified = false,
+    )
+    _pendingIncomingCall.value = evt
+    _incomingCalls.tryEmit(evt)
   }
 
   suspend fun refreshUnread() {

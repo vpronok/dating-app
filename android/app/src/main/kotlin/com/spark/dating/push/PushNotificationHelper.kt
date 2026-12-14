@@ -228,6 +228,10 @@ object PushNotificationHelper {
   fun cancelIncomingCallNotification(context: Context) {
     runCatching {
       NotificationManagerCompat.from(context).cancel(CALL_NOTIFICATION_ID)
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      nm?.activeNotifications
+        ?.filter { it.tag?.startsWith("spark_call_") == true }
+        ?.forEach { nm.cancel(it.tag, it.id) }
     }
   }
 

@@ -41,13 +41,28 @@ class SparkFirebaseMessagingService : FirebaseMessagingService() {
     when (type) {
       "INCOMING_CALL" -> {
         val callId = data["callId"].orEmpty()
+        val mode = data["mode"] ?: "VIDEO"
+        val callerName = data["callerName"] ?: title.ifBlank { "Someone" }
+        val roomName = data["roomName"].orEmpty()
+        if (callId.isNotBlank() && convoId.isNotBlank() && roomName.isNotBlank()) {
+          socketManager?.hydrateIncomingCallFromPush(
+            callId = callId,
+            conversationId = convoId,
+            roomName = roomName,
+            mode = mode,
+            callerId = data["callerId"].orEmpty(),
+            callerName = callerName,
+            callerPhoto = data["callerPhoto"],
+            coinsPerMinute = data["coinsPerMinute"]?.toIntOrNull() ?: 10,
+          )
+        }
         if (socketManager?.isHandlingCallInForeground(callId) == true) return
         socketManager?.syncPendingCall()
         PushNotificationHelper.showIncomingCallNotification(
           context = applicationContext,
           conversationId = convoId,
-          callerName = data["callerName"] ?: title.ifBlank { "Someone" },
-          mode = data["mode"] ?: "VIDEO",
+          callerName = callerName,
+          mode = mode,
         )
       }
       "NEW_MATCH" -> {

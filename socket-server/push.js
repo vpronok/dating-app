@@ -149,10 +149,14 @@ export async function sendOfflineMessagePush(pool, {
 
 export async function sendIncomingCallPush(pool, {
   recipientId,
+  callerId,
   callerName,
+  callerPhoto,
   conversationId,
   callId,
+  roomName,
   mode,
+  coinsPerMinute,
 }) {
   if (!isFcmConfigured()) return
   try {
@@ -165,7 +169,9 @@ export async function sendIncomingCallPush(pool, {
     const accessToken = await getFcmAccessToken()
     if (!accessToken) return
 
-    const callLabel = mode === "AUDIO" ? "voice call" : "video call"
+    const isAudio = mode === "AUDIO"
+    const callLabel = isAudio ? "Voice call" : "Video call"
+    const safeCallerName = callerName || "SparkLovo Member"
     const endpoint = `https://fcm.googleapis.com/v1/projects/${process.env.FCM_PROJECT_ID}/messages:send`
     await Promise.all(
       devices.map(async (device) => {
@@ -179,16 +185,34 @@ export async function sendIncomingCallPush(pool, {
             body: JSON.stringify({
               message: {
                 token: device.token,
+                notification: {
+                  title: `Incoming ${callLabel} · SparkLovo`,
+                  body: `${safeCallerName} is calling you… Tap to answer`,
+                },
                 data: {
                   type: "INCOMING_CALL",
                   conversationId,
                   callId,
-                  mode: mode === "AUDIO" ? "AUDIO" : "VIDEO",
-                  callerName: callerName || "SparkLovo Member",
+                  roomName: roomName || "",
+                  mode: isAudio ? "AUDIO" : "VIDEO",
+                  callerId: callerId || "",
+                  callerName: safeCallerName,
+                  callerPhoto: callerPhoto || "",
+                  coinsPerMinute: String(coinsPerMinute ?? 10),
+                  title: `Incoming ${callLabel} · SparkLovo`,
+                  body: `${safeCallerName} is calling you…`,
                 },
                 android: {
                   priority: "high",
                   ttl: "40s",
+                  notification: {
+                    channel_id: "spark_calls_v2",
+                    tag: `spark_call_${callId}`,
+                    notification_priority: "PRIORITY_MAX",
+                    visibility: "PUBLIC",
+                    default_sound: true,
+                    default_vibrate_timings: true,
+                  },
                 },
               },
             }),
@@ -212,5 +236,75 @@ export async function sendIncomingCallPush(pool, {
     )
   } catch (e) {
     console.error("incoming call push error", e)
+  }
+}
+
+export async function sendMissedCallPush(pool, {
+  recipientId,
+  callerName,
+  conversationId,
+  callId,
+  mode,
+}) {
+  if (!isFcmConfigured()) return
+  try {
+    const { rows: devices } = await pool.query(
+      `SELECT id, token FROM "DeviceToken" WHERE "userId" = $1`,
+      [recipientId]
+    )
+    if (devices.length === 0) return
+
+    const accessToken = await getFcmAccessToken()
+    if (!accessToken) return
+
+    const kind = mode === "AUDIO" ? "voice call" : "video call"
+    const safeCallerName = callerName || "SparkLovo Member"
+    const endpoint = `https://fcm.googleapis.com/v1/projects/${process.env.FCM_PROJECT_ID}/messages:send`
+    await Promise.all(
+      devices.map(async (device) => {
+        try {
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              message: {
+                token: device.token,
+                notification: {
+                  title: `Missed ${kind}`,
+                  body: `${safeCallerName} tried calling you · Tap to call back`,
+                },
+                data: {
+                  type: "MISSED_CALL",
+                  conversationId,
+                  callId,
+                  mode: mode === "AUDIO" ? "AUDIO" : "VIDEO",
+                  title: `Missed ${kind}`,
+                  body: `${safeCallerName} tried calling you`,
+                },
+                android: {
+                  priority: "high",
+                  notification: {
+                    channel_id: "spark_messages",
+                    // Matches the active call tag so Android atomically replaces the ringing alert
+                    tag: `spark_call_${callId}`,
+                  },
+                },
+              },
+            }),
+          })
+          if (!res.ok) {
+            const text = await res.text().catch(() => "")
+            console.error("[FCM] Missed call push failed:", res.status, text)
+          }
+        } catch (err) {
+          console.error("[FCM] Missed call push network error:", err?.message || err)
+        }
+      })
+    )
+  } catch (e) {
+    console.error("missed call push error", e)
   }
 }

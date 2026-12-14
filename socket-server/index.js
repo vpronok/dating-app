@@ -10,6 +10,7 @@ import { containsContactInfo, redactContactInfo } from "./contact-filter.js"
 import {
   isFcmConfigured,
   sendIncomingCallPush,
+  sendMissedCallPush,
   sendOfflineMessagePush,
 } from "./push.js"
 
@@ -212,7 +213,7 @@ async function persistCallLogMessage(call, reason, durationSeconds) {
     io.to(`user:${call.callerId}`).emit("message:new", callMessage)
     io.to(`user:${call.calleeId}`).emit("message:new", callMessage)
 
-    // Notify callee of missed call (updates sidebar preview / unread badge when away from chat)
+    // Notify callee of missed call (updates sidebar preview / unread badge and replaces ringing FCM alert)
     if (outcome === "MISSED" || outcome === "CANCELLED") {
       const senderName = call.callerSnapshot?.displayName || "SparkLovo Member"
       io.to(`user:${call.calleeId}`).emit("notification:message", {
@@ -220,6 +221,15 @@ async function persistCallLogMessage(call, reason, durationSeconds) {
         senderName,
         message: callMessage,
       })
+      if (isFcmConfigured()) {
+        sendMissedCallPush(pool, {
+          recipientId: call.calleeId,
+          callerName: senderName,
+          conversationId: call.conversationId,
+          callId: call.callId,
+          mode: call.mode,
+        }).catch(() => {})
+      }
     }
   } catch (e) {
     console.error("persistCallLogMessage error", e)
@@ -789,10 +799,14 @@ io.on("connection", (socket) => {
       if (isFcmConfigured()) {
         sendIncomingCallPush(pool, {
           recipientId: calleeId,
+          callerId: userId,
           callerName,
+          callerPhoto: callerProfile?.photo ?? null,
           conversationId,
           callId,
+          roomName,
           mode: callMode,
+          coinsPerMinute,
         }).catch(() => {})
       }
 
