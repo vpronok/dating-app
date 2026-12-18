@@ -5,12 +5,13 @@ import { prisma } from "@/lib/prisma"
 import { containsContactInfo, hasPaidContactAccess } from "@/lib/contact-filter"
 
 const profileSchema = z.object({
-  displayName: z.string().min(1).max(50),
+  displayName: z.string().trim().min(1, "Display name is required").max(50),
   bio: z.string().max(500).optional(),
-  birthDate: z.string(), // ISO date from the form
-  gender: z.string().min(1),
-  city: z.string().optional(),
-  country: z.string().max(80).optional(),
+  birthDate: z.string().min(1, "Date of birth is required"),
+  gender: z.string().trim().min(1, "Gender is required"),
+  country: z.string().trim().min(1, "Country is required").max(80),
+  city: z.string().trim().min(1, "City is required").max(80),
+  phoneNumber: z.string().trim().max(30).optional().nullable(),
   interests: z.array(z.string()).default([]),
 })
 
@@ -34,14 +35,21 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const body = await req.json()
+  const body = await req.json().catch(() => null)
   const parsed = profileSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid input", issues: parsed.error.issues }, { status: 400 })
+    const firstIssue = parsed.error.issues[0]?.message ?? "Invalid input"
+    return NextResponse.json(
+      { error: firstIssue, issues: parsed.error.issues },
+      { status: 400 }
+    )
   }
 
   const data = parsed.data
   const birthDate = new Date(data.birthDate)
+  if (Number.isNaN(birthDate.getTime())) {
+    return NextResponse.json({ error: "Invalid birth date" }, { status: 400 })
+  }
 
   // enforce 18+
   const age = (Date.now() - birthDate.getTime()) / (1000 * 60 * 60 * 24 * 365.25)
@@ -49,7 +57,7 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: "You must be at least 18" }, { status: 400 })
   }
 
-  // Prevent free / 0-coin users from bypassing chat restrictions via bio or display name
+  // Prevent free / 0-coin users from bypassing chat restrictions via public bio or display name
   const user = await prisma.user.findUnique({
     where: { id: authUser.id },
     select: { coinBalance: true, premiumUntil: true },
@@ -62,14 +70,20 @@ export async function PUT(req: Request) {
     return NextResponse.json(
       {
         error:
-          "Sharing phone numbers or social handles in your profile requires coins or Premium.",
+          "Sharing phone numbers or social handles in your public bio or display name requires coins or Premium.",
       },
       { status: 400 }
     )
   }
 
   const normalizedGender = data.gender.trim().toLowerCase()
-  const normalizedCountry = data.country?.trim() || null
+  const normalizedPhone = data.phoneNumber?.trim() || null
+  if (normalizedPhone && !/^[+\d][\d\s\-()]{6,24}$/.test(normalizedPhone)) {
+    return NextResponse.json(
+      { error: "Enter a valid phone number (e.g. +254712345678 or 0712345678)" },
+      { status: 400 }
+    )
+  }
 
   const profile = await prisma.profile.upsert({
     where: { userId: authUser.id },
@@ -79,7 +93,8 @@ export async function PUT(req: Request) {
       birthDate,
       gender: normalizedGender,
       city: data.city,
-      country: normalizedCountry,
+      country: data.country,
+      phoneNumber: normalizedPhone,
       interests: data.interests,
     },
     create: {
@@ -89,7 +104,8 @@ export async function PUT(req: Request) {
       birthDate,
       gender: normalizedGender,
       city: data.city,
-      country: normalizedCountry,
+      country: data.country,
+      phoneNumber: normalizedPhone,
       interests: data.interests,
     },
   })

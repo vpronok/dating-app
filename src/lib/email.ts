@@ -146,6 +146,53 @@ export async function sendVerificationEmail(to: string, verifyUrl: string) {
   return sendEmail({ to, subject, html, text })
 }
 
+export async function sendEmailChangeVerificationEmail(
+  to: string,
+  verifyUrl: string
+) {
+  const safeUrl = verifyUrl.replace(/"/g, "&quot;")
+  const subject = "Confirm your new SparkLovo email address"
+  const text = [
+    "Hi,",
+    "",
+    "You requested to change your SparkLovo account email to this address.",
+    "Open the link below within 24 hours to confirm your new email address:",
+    "",
+    verifyUrl,
+    "",
+    "Until you verify, your previous email remains active on your account.",
+    "If you did not request this change, you can safely ignore this email.",
+    "",
+    "— The SparkLovo Team",
+  ].join("\n")
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #0f172a;">
+      <div style="background: linear-gradient(135deg, #ec4899, #f43f5e); padding: 20px 24px; border-radius: 16px 16px 0 0; color: #ffffff;">
+        <h1 style="margin: 0; font-size: 20px; font-weight: 700;">SparkLovo</h1>
+      </div>
+      <div style="border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 16px 16px; padding: 24px; background: #ffffff;">
+        <h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Confirm your new email address</h2>
+        <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+          You requested to update your SparkLovo account email to <strong>${escapeHtml(to)}</strong>. Click the button below within <strong>24 hours</strong> to complete the change.
+        </p>
+        <a href="${safeUrl}" style="display: inline-block; background: #ec4899; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 22px; border-radius: 10px;">
+          Verify New Email
+        </a>
+        <p style="margin: 20px 0 0; font-size: 12px; line-height: 1.5; color: #64748b;">
+          If the button doesn't work, copy and paste this link into your browser:<br />
+          <span style="word-break: break-all; color: #ec4899;">${safeUrl}</span>
+        </p>
+        <p style="margin: 16px 0 0; font-size: 12px; color: #94a3b8;">
+          Your current email stays active until you verify this new address.
+        </p>
+      </div>
+    </div>
+  `.trim()
+
+  return sendEmail({ to, subject, html, text })
+}
+
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, "&amp;")

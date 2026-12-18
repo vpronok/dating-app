@@ -15,6 +15,7 @@ export async function GET(req: Request) {
       select: {
         id: true,
         email: true,
+        pendingEmail: true,
         role: true,
         coinBalance: true,
         freeMessagesUsed: true,
@@ -51,6 +52,7 @@ export async function GET(req: Request) {
     user: {
       id: user.id,
       email: user.email,
+      pendingEmail: user.pendingEmail ?? null,
       role: user.role,
       createdAt: user.createdAt.toISOString(),
     },

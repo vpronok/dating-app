@@ -44,7 +44,22 @@ data class EmailOnlyRequest(
 data class AuthUserDto(
   val id: String,
   val email: String,
+  val pendingEmail: String? = null,
   val role: String = "MEMBER",
+)
+
+@Serializable
+data class UpdateEmailRequest(
+  val newEmail: String,
+  val currentPassword: String,
+)
+
+@Serializable
+data class UpdateEmailResponse(
+  val ok: Boolean = false,
+  val pendingEmail: String? = null,
+  val message: String? = null,
+  val error: String? = null,
 )
 
 @Serializable
@@ -81,6 +96,7 @@ data class ProfileDto(
   val gender: String = "",
   val city: String? = null,
   val country: String? = null,
+  val phoneNumber: String? = null,
   val latitude: Double? = null,
   val longitude: Double? = null,
   val interests: List<String> = emptyList(),
@@ -101,6 +117,7 @@ data class ProfileUpdateRequest(
   val gender: String,
   val city: String? = null,
   val country: String? = null,
+  val phoneNumber: String? = null,
   val interests: List<String> = emptyList(),
 )
 

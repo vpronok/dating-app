@@ -65,6 +65,15 @@ class SparkFirebaseMessagingService : FirebaseMessagingService() {
           mode = mode,
         )
       }
+      "LIKED_ONLINE" -> {
+        if (convoId.isNotBlank() && socketManager?.isViewingConversation(convoId) == true) return
+        PushNotificationHelper.showMatchNotification(
+          context = applicationContext,
+          conversationId = convoId.ifBlank { null },
+          title = title.ifBlank { "Someone you liked is online!" },
+          body = body.ifBlank { "Someone you liked just came online on SparkLovo." },
+        )
+      }
       "NEW_MATCH" -> {
         PushNotificationHelper.showMatchNotification(
           context = applicationContext,

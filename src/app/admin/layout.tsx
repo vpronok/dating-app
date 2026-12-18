@@ -6,6 +6,7 @@ import { ArrowLeft, Heart } from "lucide-react"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 import AdminNav from "./admin-nav"
+import AdminLiveRefresh from "./admin-live-refresh"
 
 export default async function AdminLayout({
   children,
@@ -53,6 +54,7 @@ export default async function AdminLayout({
         </div>
 
         <div className="px-3 pb-3 lg:flex-1 lg:overflow-y-auto lg:p-4">
+          <AdminLiveRefresh intervalMs={10000} />
           <AdminNav
             pendingPhotos={pendingPhotos}
             pendingReports={pendingReports}

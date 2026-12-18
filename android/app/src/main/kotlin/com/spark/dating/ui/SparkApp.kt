@@ -333,13 +333,23 @@ fun SparkApp(container: AppContainer) {
   val currentUserId = me?.user?.id ?: sessionState?.userId.orEmpty()
   val wallet = me?.wallet ?: WalletSummaryDto()
 
-  // Mandatory onboarding gate: newly verified users must fill out their profile
-  // before accessing Discover, Matches, Chat, Wallet, or Settings.
-  if (me != null && me?.profile == null) {
+  // Mandatory onboarding gate: users must complete their full profile
+  // (including Country and City) before accessing Discover, Video Call, Matches, Chat, Credit, or Settings.
+  val profileComplete = me?.profile?.let { p ->
+    p.displayName.isNotBlank() &&
+      p.birthDate.isNotBlank() &&
+      p.gender.isNotBlank() &&
+      !p.country.isNullOrBlank() &&
+      !p.city.isNullOrBlank()
+  } == true
+
+  if (me != null && !profileComplete) {
     ProfileScreen(
       repository = repository,
-      initialProfile = null,
+      initialProfile = me?.profile,
       initialVerification = me?.latestVerification,
+      accountEmail = me?.user?.email.orEmpty(),
+      initialPendingEmail = me?.user?.pendingEmail,
       isOnboarding = true,
       onProfileUpdated = { refreshMe() },
       onOpenSettings = {},
@@ -667,6 +677,8 @@ fun SparkApp(container: AppContainer) {
           repository = repository,
           initialProfile = me?.profile,
           initialVerification = me?.latestVerification,
+          accountEmail = me?.user?.email.orEmpty(),
+          initialPendingEmail = me?.user?.pendingEmail,
           onProfileUpdated = { refreshMe() },
           onOpenSettings = { overlay = ActiveOverlay.Settings },
         )

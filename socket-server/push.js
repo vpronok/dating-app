@@ -308,3 +308,79 @@ export async function sendMissedCallPush(pool, {
     console.error("missed call push error", e)
   }
 }
+
+export async function sendLikedOnlinePush(pool, {
+  recipientId,
+  likedUserId,
+  displayName,
+  conversationId,
+}) {
+  if (!isFcmConfigured()) return
+  try {
+    const { rows: devices } = await pool.query(
+      `SELECT id, token FROM "DeviceToken" WHERE "userId" = $1`,
+      [recipientId]
+    )
+    if (devices.length === 0) return
+
+    const accessToken = await getFcmAccessToken()
+    if (!accessToken) return
+
+    const safeName = displayName || "Someone you liked"
+    const title = `${safeName} is online now!`
+    const body = "Someone you liked just came online on SparkLovo. Say hi or start a video call!"
+    const endpoint = `https://fcm.googleapis.com/v1/projects/${process.env.FCM_PROJECT_ID}/messages:send`
+    await Promise.all(
+      devices.map(async (device) => {
+        try {
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              message: {
+                token: device.token,
+                notification: {
+                  title,
+                  body,
+                },
+                data: {
+                  type: "LIKED_ONLINE",
+                  userId: likedUserId,
+                  conversationId: conversationId || "",
+                  title,
+                  body,
+                },
+                android: {
+                  priority: "high",
+                  notification: {
+                    channel_id: "spark_default",
+                    tag: `liked_online_${likedUserId}`,
+                  },
+                },
+              },
+            }),
+          })
+          if (!res.ok) {
+            const text = await res.text().catch(() => "")
+            console.error("[FCM] Liked-online push failed:", res.status, text)
+            if (
+              (res.status === 404 || res.status === 400) &&
+              (text.includes("UNREGISTERED") || text.includes("NOT_FOUND"))
+            ) {
+              await pool.query(`DELETE FROM "DeviceToken" WHERE id = $1`, [
+                device.id,
+              ])
+            }
+          }
+        } catch (err) {
+          console.error("[FCM] Liked-online push network error:", err?.message || err)
+        }
+      })
+    )
+  } catch (e) {
+    console.error("liked-online push error", e)
+  }
+}

@@ -39,6 +39,12 @@ interface SparkApi {
   @HTTP(method = "DELETE", path = "/api/account", hasBody = true)
   suspend fun deleteAccount(@Body body: DeleteAccountRequest): Response<OkResponse>
 
+  @POST("/api/account/email")
+  suspend fun requestEmailChange(@Body body: UpdateEmailRequest): Response<UpdateEmailResponse>
+
+  @DELETE("/api/account/email")
+  suspend fun cancelEmailChange(): Response<OkResponse>
+
   // Profile, Photos, Location, Verification
   @GET("/api/profile")
   suspend fun getProfile(): Response<ProfileResponse>

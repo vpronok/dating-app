@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -36,7 +37,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
@@ -56,6 +59,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -72,6 +76,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -123,6 +129,8 @@ fun ProfileScreen(
   repository: SparkRepository,
   initialProfile: ProfileDto?,
   initialVerification: VerificationDto?,
+  accountEmail: String = "",
+  initialPendingEmail: String? = null,
   isOnboarding: Boolean = false,
   onProfileUpdated: () -> Unit,
   onOpenSettings: () -> Unit,
@@ -145,7 +153,15 @@ fun ProfileScreen(
   var bio by remember(initialProfile) { mutableStateOf(initialProfile?.bio.orEmpty()) }
   var city by remember(initialProfile) { mutableStateOf(initialProfile?.city.orEmpty()) }
   var country by remember(initialProfile) { mutableStateOf(initialProfile?.country.orEmpty()) }
+  var phoneNumber by remember(initialProfile) { mutableStateOf(initialProfile?.phoneNumber.orEmpty()) }
   var countryMenuOpen by remember { mutableStateOf(false) }
+
+  // Account email update state (pending until verified)
+  var pendingEmail by remember(initialPendingEmail) { mutableStateOf(initialPendingEmail) }
+  var newEmailInput by remember { mutableStateOf("") }
+  var emailPassword by remember { mutableStateOf("") }
+  var emailBusy by remember { mutableStateOf(false) }
+  var emailFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
   var gender by remember(initialProfile) {
     mutableStateOf(initialProfile?.gender?.trim()?.lowercase().orEmpty())
   }
@@ -732,8 +748,19 @@ fun ProfileScreen(
           OutlinedTextField(
             value = city,
             onValueChange = { city = it },
-            label = { Text("City (e.g. Nairobi)") },
+            label = { Text("City * (e.g. Nairobi)") },
             singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+          )
+
+          OutlinedTextField(
+            value = phoneNumber,
+            onValueChange = { if (it.length <= 30) phoneNumber = it },
+            label = { Text("Phone number (private)") },
+            leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null, tint = SparkSlate500, modifier = Modifier.size(18.dp)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth(),
           )
@@ -838,6 +865,14 @@ fun ProfileScreen(
                 feedback = false to "Please select your gender."
                 return@Button
               }
+              if (country.trim().isBlank()) {
+                feedback = false to "Please select your country."
+                return@Button
+              }
+              if (city.trim().isBlank()) {
+                feedback = false to "Please enter your city."
+                return@Button
+              }
               val birthDate = "%04d-%02d-%02d".format(dobYear, dobMonth, dobDay)
               busy = true
               feedback = null
@@ -849,7 +884,8 @@ fun ProfileScreen(
                     birthDate = birthDate,
                     gender = gender,
                     city = city.trim(),
-                    country = country.trim().ifBlank { null },
+                    country = country.trim(),
+                    phoneNumber = phoneNumber.trim().ifBlank { null },
                     interests = interests,
                   )
                 )
@@ -876,6 +912,137 @@ fun ProfileScreen(
         }
       }
 
+      // Account Email Card (Pending until verified)
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = SparkSurface),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.Email, contentDescription = null, tint = SparkPink, modifier = Modifier.size(18.dp))
+            Text("Account Email", fontWeight = FontWeight.Bold, color = SparkSlate900)
+          }
+          Text(
+            text = "Current email: ${accountEmail.ifBlank { "—" }}",
+            style = MaterialTheme.typography.bodySmall,
+            color = SparkSlate500,
+          )
+
+          if (!pendingEmail.isNullOrBlank()) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = SparkAmber.copy(alpha = 0.14f),
+              border = BorderStroke(1.dp, SparkAmber.copy(alpha = 0.35f)),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    "Pending verification",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SparkAmber,
+                  )
+                  Text(
+                    pendingEmail!!,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SparkSlate900,
+                  )
+                }
+                TextButton(
+                  enabled = !emailBusy,
+                  onClick = {
+                    scope.launch {
+                      emailBusy = true
+                      emailFeedback = null
+                      val res = repository.cancelEmailChange()
+                      emailBusy = false
+                      if (res is ApiResult.Success) {
+                        pendingEmail = null
+                        emailFeedback = true to "Pending email update cancelled."
+                        onProfileUpdated()
+                      } else if (res is ApiResult.Error) {
+                        emailFeedback = false to res.message
+                      }
+                    }
+                  },
+                ) {
+                  Text("Cancel", color = SparkRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+              }
+            }
+          }
+
+          if (emailFeedback != null) {
+            val (ok, msg) = emailFeedback!!
+            Text(
+              text = msg,
+              color = if (ok) SparkGreen else SparkRed,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Medium,
+            )
+          }
+
+          OutlinedTextField(
+            value = newEmailInput,
+            onValueChange = { newEmailInput = it },
+            label = { Text("New email address") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+          )
+          OutlinedTextField(
+            value = emailPassword,
+            onValueChange = { emailPassword = it },
+            label = { Text("Current password") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+          )
+          OutlinedButton(
+            onClick = {
+              if (newEmailInput.trim().isBlank() || emailPassword.isBlank()) {
+                emailFeedback = false to "Enter both your new email and current password."
+                return@OutlinedButton
+              }
+              scope.launch {
+                emailBusy = true
+                emailFeedback = null
+                when (val res = repository.requestEmailChange(newEmailInput.trim(), emailPassword)) {
+                  is ApiResult.Success -> {
+                    pendingEmail = res.data.pendingEmail ?: newEmailInput.trim()
+                    newEmailInput = ""
+                    emailPassword = ""
+                    emailFeedback = true to (res.data.message ?: "Verification email sent! Your new email stays pending until verified.")
+                    onProfileUpdated()
+                  }
+                  is ApiResult.Error -> emailFeedback = false to res.message
+                }
+                emailBusy = false
+              }
+            },
+            enabled = !emailBusy,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              if (emailBusy) "Sending…" else "Update Email (Verification Required)",
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
+      }
+
       Spacer(Modifier.height(24.dp))
     }
   }
@@ -894,7 +1061,7 @@ private fun <T> DobDropdown(
     Surface(
       shape = RoundedCornerShape(12.dp),
       border = BorderStroke(1.dp, SparkSlate200),
-      color = Color.White,
+      color = SparkSurface,
       modifier = Modifier
         .fillMaxWidth()
         .clickable { expanded = true },

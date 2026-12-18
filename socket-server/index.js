@@ -10,6 +10,7 @@ import { containsContactInfo, redactContactInfo } from "./contact-filter.js"
 import {
   isFcmConfigured,
   sendIncomingCallPush,
+  sendLikedOnlinePush,
   sendMissedCallPush,
   sendOfflineMessagePush,
 } from "./push.js"
@@ -395,6 +396,72 @@ io.on("connection", (socket) => {
     }
   })
 
+async function notifyLikersUserOnline(onlineUserId) {
+  try {
+    const [profileRes, likersRes] = await Promise.all([
+      pool.query(
+        `SELECT p."displayName",
+                (SELECT ph.url FROM "Photo" ph
+                 WHERE ph."profileId" = p.id AND ph.status <> 'REJECTED'
+                 ORDER BY ph."isPrimary" DESC, ph."order" ASC LIMIT 1) AS photo
+         FROM "Profile" p WHERE p."userId" = $1 LIMIT 1`,
+        [onlineUserId]
+      ),
+      pool.query(
+        `SELECT s."swiperId" AS "watcherId",
+                c.id AS "conversationId"
+         FROM "Swipe" s
+         JOIN "User" u ON u.id = s."swiperId"
+         LEFT JOIN "Match" m
+           ON (m."userAId" = LEAST(s."swiperId", $1) AND m."userBId" = GREATEST(s."swiperId", $1))
+         LEFT JOIN "Conversation" c ON c."matchId" = m.id
+         WHERE s."swipeeId" = $1
+           AND s.type IN ('LIKE', 'SUPERLIKE')
+           AND u."isActive" = true
+           AND NOT EXISTS (
+             SELECT 1 FROM "Block" b
+             WHERE (b."blockerId" = $1 AND b."blockedId" = s."swiperId")
+                OR (b."blockerId" = s."swiperId" AND b."blockedId" = $1)
+           )
+         LIMIT 100`,
+        [onlineUserId]
+      ),
+    ])
+
+    if (likersRes.rows.length === 0) return
+    const displayName = profileRes.rows[0]?.displayName || "Someone you liked"
+    const photo = profileRes.rows[0]?.photo || null
+
+    await Promise.all(
+      likersRes.rows.map(async ({ watcherId, conversationId }) => {
+        if (watcherId === onlineUserId) return
+        // 15-minute cooldown per watcher-target pair to prevent spam on quick refreshes
+        const cooldownKey = `liked_online_notif:${watcherId}:${onlineUserId}`
+        const acquired = await pubClient.set(cooldownKey, "1", { NX: true, EX: 900 })
+        if (!acquired) return
+
+        io.to(`user:${watcherId}`).emit("notification:liked-online", {
+          userId: onlineUserId,
+          displayName,
+          photo,
+          conversationId: conversationId || null,
+        })
+
+        if (isFcmConfigured()) {
+          await sendLikedOnlinePush(pool, {
+            recipientId: watcherId,
+            likedUserId: onlineUserId,
+            displayName,
+            conversationId: conversationId || null,
+          })
+        }
+      })
+    )
+  } catch (e) {
+    console.error("notifyLikersUserOnline error", e)
+  }
+}
+
   // Record online socket and broadcast presence transition
   ;(async () => {
     try {
@@ -406,6 +473,7 @@ io.on("connection", (socket) => {
       ])
       if (prevCount === 0) {
         await broadcastPresence(userId, true, null)
+        notifyLikersUserOnline(userId).catch(() => {})
       }
     } catch (e) {
       console.error("presence connect error", e)

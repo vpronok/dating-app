@@ -333,6 +333,20 @@ class SocketManager(
       }
     }
 
+    instance.on("notification:liked-online") { args ->
+      val obj = args.firstOrNull() as? JSONObject ?: return@on
+      val displayName = obj.optString("displayName").takeIf { it.isNotBlank() && it != "null" }
+        ?: "Someone you liked"
+      val convoId = obj.optString("conversationId").takeIf { it.isNotBlank() && it != "null" }
+      if (convoId != null && isViewingConversation(convoId)) return@on
+      PushNotificationHelper.showMatchNotification(
+        context = context,
+        conversationId = convoId,
+        title = "$displayName is online now!",
+        body = "Someone you liked just came online on SparkLovo.",
+      )
+    }
+
     instance.on("call:incoming") { args ->
       val obj = args.firstOrNull() as? JSONObject ?: return@on
       val callId = obj.optString("callId")

@@ -11,8 +11,11 @@ datasource db {
 // ----------------------------------------------------------
 model User {
   id            String    @id @default(uuid())
-  email         String    @unique
-  password      String?   // now OPTIONAL — OAuth users won't have one
+  email                 String    @unique
+  pendingEmail          String?
+  pendingEmailTokenHash String?
+  pendingEmailExpiresAt DateTime?
+  password              String?   // now OPTIONAL — OAuth users won't have one
   name          String?   // added — OAuth providers populate this
   image         String?   // added — OAuth avatar
   emailVerified DateTime? // CHANGED from Boolean — adapter requires DateTime?
@@ -108,6 +111,7 @@ model Profile {
   longitude         Float?
   city              String?
   country           String?
+  phoneNumber       String?
   locationUpdatedAt DateTime?
 
   interests  String[] // native Postgres text[]

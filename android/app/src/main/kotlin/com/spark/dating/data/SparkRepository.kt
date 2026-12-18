@@ -111,6 +111,9 @@ class SparkRepository(
   }
 
   suspend fun getMe(): ApiResult<MeResponse> = safeCall { api.getMe() }
+  suspend fun requestEmailChange(newEmail: String, currentPassword: String): ApiResult<UpdateEmailResponse> =
+    safeCall { api.requestEmailChange(UpdateEmailRequest(newEmail.trim(), currentPassword)) }
+  suspend fun cancelEmailChange(): ApiResult<OkResponse> = safeCall { api.cancelEmailChange() }
   suspend fun getProfile(): ApiResult<ProfileResponse> = safeCall { api.getProfile() }
   suspend fun updateProfile(req: ProfileUpdateRequest): ApiResult<ProfileResponse> =
     safeCall { api.updateProfile(req) }
