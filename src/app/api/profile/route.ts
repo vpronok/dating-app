@@ -10,6 +10,7 @@ const profileSchema = z.object({
   birthDate: z.string(), // ISO date from the form
   gender: z.string().min(1),
   city: z.string().optional(),
+  country: z.string().max(80).optional(),
   interests: z.array(z.string()).default([]),
 })
 
@@ -68,6 +69,7 @@ export async function PUT(req: Request) {
   }
 
   const normalizedGender = data.gender.trim().toLowerCase()
+  const normalizedCountry = data.country?.trim() || null
 
   const profile = await prisma.profile.upsert({
     where: { userId: authUser.id },
@@ -77,6 +79,7 @@ export async function PUT(req: Request) {
       birthDate,
       gender: normalizedGender,
       city: data.city,
+      country: normalizedCountry,
       interests: data.interests,
     },
     create: {
@@ -86,6 +89,7 @@ export async function PUT(req: Request) {
       birthDate,
       gender: normalizedGender,
       city: data.city,
+      country: normalizedCountry,
       interests: data.interests,
     },
   })

@@ -23,7 +23,7 @@ export default async function WalletPage({
   const isAdmin = (session.user as { role?: string }).role === "ADMIN"
   const { payment: paymentReturn } = await searchParams
 
-  const [user, settings, transactions, payments] = await Promise.all([
+  const [user, settings] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -31,19 +31,10 @@ export default async function WalletPage({
         freeMessagesUsed: true,
         premiumUntil: true,
         boostedUntil: true,
+        profile: { select: { country: true } },
       },
     }),
     getAppSettings(),
-    prisma.coinTransaction.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 25,
-    }),
-    prisma.paymentTransaction.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 15,
-    }),
   ])
 
   if (!user) redirect("/login")
@@ -61,6 +52,7 @@ export default async function WalletPage({
     premiumUntil: user.premiumUntil?.toISOString() ?? null,
     isBoosted: Boolean(user.boostedUntil && user.boostedUntil > now),
     boostedUntil: user.boostedUntil?.toISOString() ?? null,
+    country: user.profile?.country ?? null,
     pricing: {
       messageCoinCost: settings.messageCoinCost,
       superLikeCoinCost: settings.superLikeCoinCost,
@@ -74,39 +66,18 @@ export default async function WalletPage({
       mpesaConfigured: isMpesaConfigured(),
       paystackConfigured: isPaystackConfigured(),
     },
-    recentTransactions: transactions.map((t) => ({
-      id: t.id,
-      amount: t.amount,
-      balanceAfter: t.balanceAfter,
-      type: t.type,
-      description: t.description,
-      reference: t.reference,
-      createdAt: t.createdAt.toISOString(),
-    })),
-    recentPayments: payments.map((p) => ({
-      id: p.id,
-      kind: p.kind,
-      provider: p.provider,
-      status: p.status,
-      amountUsd: p.amountUsd,
-      amountKes: p.amountKes,
-      coinsGranted: p.coinsGranted,
-      premiumDays: p.premiumDays,
-      externalRef: p.externalRef,
-      createdAt: p.createdAt.toISOString(),
-    })),
   }
 
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900">
       <AppNav isAdmin={isAdmin} />
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-6">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
             Credit
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Manage your credit balance, profile boosts, and unlimited Monthly Premium.
+            View your credit balance, subscription status, and recharge options.
           </p>
         </div>
 

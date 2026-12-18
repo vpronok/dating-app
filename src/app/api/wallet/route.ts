@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   }
   const userId = authUser.id
 
-  const [user, settings, recentTransactions, recentPayments] = await Promise.all([
+  const [user, settings] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -21,19 +21,10 @@ export async function GET(req: Request) {
         freeMessagesUsed: true,
         premiumUntil: true,
         boostedUntil: true,
+        profile: { select: { country: true } },
       },
     }),
     getAppSettings(),
-    prisma.coinTransaction.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 25,
-    }),
-    prisma.paymentTransaction.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 15,
-    }),
   ])
 
   if (!user) {
@@ -57,6 +48,7 @@ export async function GET(req: Request) {
     premiumUntil: user.premiumUntil?.toISOString() ?? null,
     isBoosted,
     boostedUntil: user.boostedUntil?.toISOString() ?? null,
+    country: user.profile?.country ?? null,
     pricing: {
       messageCoinCost: settings.messageCoinCost,
       superLikeCoinCost: settings.superLikeCoinCost,
@@ -71,7 +63,8 @@ export async function GET(req: Request) {
       mpesaConfigured: isMpesaConfigured(),
       paystackConfigured: isPaystackConfigured(),
     },
-    recentTransactions,
-    recentPayments,
+    // Deductions & full credit history are reserved for Admin dispute resolution
+    recentTransactions: [],
+    recentPayments: [],
   })
 }

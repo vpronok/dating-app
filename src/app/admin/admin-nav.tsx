@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   BadgeCheck,
+  BarChart3,
   Coins,
   Flag,
   Images,
@@ -54,6 +55,12 @@ export default function AdminNav({
       badgeColor: "bg-red-100 text-red-700",
     },
     { href: "/admin/users", label: "Users", icon: Users, badge: 0 },
+    {
+      href: "/admin/analytics",
+      label: "Revenue & Stats",
+      icon: BarChart3,
+      badge: 0,
+    },
     {
       href: "/admin/monetization",
       label: "Monetization",

@@ -107,6 +107,7 @@ model Profile {
   latitude          Float?
   longitude         Float?
   city              String?
+  country           String?
   locationUpdatedAt DateTime?
 
   interests  String[] // native Postgres text[]

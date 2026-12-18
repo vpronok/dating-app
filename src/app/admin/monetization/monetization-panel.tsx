@@ -14,6 +14,7 @@ import {
   Smartphone,
   Video,
 } from "lucide-react"
+import DisputeStatementPanel from "./dispute-statement-panel"
 
 type GatewayStatus = {
   mpesa: {
@@ -796,6 +797,9 @@ export default function MonetizationPanel({
           </div>
         )}
       </section>
+
+      {/* Dispute Resolution: User Credit Deductions & Statement Emailer */}
+      <DisputeStatementPanel users={users} />
 
       {/* Manual Credit Audit Log */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">

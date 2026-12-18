@@ -3,7 +3,6 @@ package com.spark.dating.ui.wallet
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.telephony.TelephonyManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
@@ -81,7 +79,6 @@ import com.spark.dating.BuildConfig
 import com.spark.dating.billing.BillingEvent
 import com.spark.dating.billing.PlayBillingManager
 import com.spark.dating.data.ApiResult
-import com.spark.dating.data.CoinTransactionDto
 import com.spark.dating.data.GooglePlayProductDto
 import com.spark.dating.data.ProfileDto
 import com.spark.dating.data.SparkRepository
@@ -104,45 +101,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
-import java.util.TimeZone
 import kotlin.math.roundToInt
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
   is Activity -> this
   is ContextWrapper -> baseContext.findActivity()
   else -> null
-}
-
-private val KENYA_CITY_KEYWORDS = listOf(
-  "kenya", "nairobi", "mombasa", "kisumu", "nakuru", "eldoret",
-  "thika", "naivasha", "nyeri", "machakos", "malindi", "nanyuki",
-  "kitale", "kericho", "kakamega", "kiambu", "kajiado", "meru",
-  "embu", "garissa", "kilifi", "lamu", "kisii", "bungoma",
-)
-
-private fun isUserInKenya(context: Context, profile: ProfileDto?): Boolean {
-  val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-  val simIso = runCatching { tm?.simCountryIso }.getOrNull()
-  val netIso = runCatching { tm?.networkCountryIso }.getOrNull()
-  if (simIso.equals("ke", ignoreCase = true) || netIso.equals("ke", ignoreCase = true)) {
-    return true
-  }
-  if (Locale.getDefault().country.equals("KE", ignoreCase = true)) {
-    return true
-  }
-  if (TimeZone.getDefault().id.equals("Africa/Nairobi", ignoreCase = true)) {
-    return true
-  }
-  val lat = profile?.latitude
-  val lng = profile?.longitude
-  if (lat != null && lng != null && lat in -4.75..5.10 && lng in 33.90..41.95) {
-    return true
-  }
-  val cityLower = profile?.city?.lowercase(Locale.US).orEmpty()
-  if (cityLower.isNotBlank() && KENYA_CITY_KEYWORDS.any { cityLower.contains(it) }) {
-    return true
-  }
-  return false
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -156,7 +120,6 @@ fun WalletScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val playDetails by billingManager.productDetails.collectAsState()
-  val isInKenya = remember(profile) { isUserInKenya(context, profile) }
 
   var walletDetail by remember { mutableStateOf<WalletDetailResponse?>(null) }
   var products by remember { mutableStateOf<List<GooglePlayProductDto>>(emptyList()) }
@@ -164,7 +127,11 @@ fun WalletScreen(
   var loading by remember { mutableStateOf(true) }
   var busyProductId by remember { mutableStateOf<String?>(null) }
   var boosting by remember { mutableStateOf(false) }
-  var banner by remember { mutableStateOf<Pair<String, String>?>(null) } // "success"|"info"|"error" to msg
+  var banner by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+  // Strict Kenya check: ONLY users who explicitly set Kenya as their profile country see M-Pesa
+  val userCountry = (profile?.country ?: walletDetail?.country)?.trim().orEmpty()
+  val isKenyaUser = userCountry.equals("Kenya", ignoreCase = true)
 
   // Pull-up "Buy credit" sheet state
   var showRechargeSheet by remember { mutableStateOf(false) }
@@ -254,6 +221,10 @@ fun WalletScreen(
   }
 
   fun handleMpesaPremiumCheckout(product: GooglePlayProductDto) {
+    if (!isKenyaUser) {
+      banner = "error" to "M-Pesa is only available when your country is set to Kenya in Profile."
+      return
+    }
     val trimmed = mpesaPhone.trim()
     if (trimmed.length < 9) {
       banner = "error" to "Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678)."
@@ -396,7 +367,7 @@ fun WalletScreen(
         }
       }
 
-      // Clean Credit Balance Card
+      // Clean Credit Balance & Subscription Card
       item {
         Card(
           shape = RoundedCornerShape(22.dp),
@@ -482,19 +453,22 @@ fun WalletScreen(
             ) {
               Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(
-                  if (wallet.isPremium) "Monthly Premium Active" else "Free Messages Remaining",
+                  if (wallet.isPremium) "SUBSCRIPTION" else "CURRENT PLAN",
                   color = SparkSlate500,
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Medium,
+                  fontSize = 10.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = 0.8.sp,
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
                   if (wallet.isPremium) {
-                    "Unlimited chat & calls · Contacts unlocked"
+                    val until = wallet.premiumUntil?.take(10)
+                    if (until != null) "Monthly Premium · Active until $until" else "Monthly Premium · Active"
                   } else {
-                    "${wallet.freeMessagesRemaining} of ${wallet.freeMessageLimit} left · ${wallet.pricing.messageCoinCost} coin/msg after"
+                    "Standard · ${wallet.freeMessagesRemaining} of ${wallet.freeMessageLimit} free messages left"
                   },
                   color = SparkSlate900,
-                  fontSize = 13.sp,
+                  fontSize = 13.5.sp,
                   fontWeight = FontWeight.SemiBold,
                 )
               }
@@ -611,50 +585,6 @@ fun WalletScreen(
           }
         }
       }
-
-      // Recent Credit Activity Header
-      item {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.padding(top = 4.dp),
-        ) {
-          Icon(
-            Icons.AutoMirrored.Filled.ReceiptLong,
-            contentDescription = null,
-            tint = SparkSlate500,
-            modifier = Modifier.size(18.dp),
-          )
-          Spacer(Modifier.width(6.dp))
-          Text(
-            "Recent Activity",
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-            color = SparkSlate900,
-          )
-        }
-      }
-
-      if (wallet.recentTransactions.isEmpty()) {
-        item {
-          Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = SparkSurface,
-            border = BorderStroke(1.dp, SparkSlate200),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Text(
-              "No credit transactions yet. Tap Recharge above to add credit.",
-              color = SparkSlate500,
-              fontSize = 13.sp,
-              modifier = Modifier.padding(16.dp),
-            )
-          }
-        }
-      } else {
-        items(wallet.recentTransactions, key = { it.id }) { tx ->
-          TransactionRow(tx)
-        }
-      }
     }
   }
 
@@ -667,7 +597,7 @@ fun WalletScreen(
       selectedProductId = selectedProductId ?: orderedOptions.firstOrNull()?.productId,
       busyProductId = busyProductId,
       mpesaPolling = mpesaPolling,
-      canUseMpesaForPremium = isInKenya && mpesaAvailable,
+      canUseMpesaForPremium = isKenyaUser && mpesaAvailable,
       mpesaPhone = mpesaPhone,
       onMpesaPhoneChange = { mpesaPhone = it },
       sandboxEnabled = BuildConfig.DEBUG && sandboxEnabled,
@@ -709,7 +639,7 @@ private fun BuyCreditSheet(
   val showMpesaOption = isPremiumSelected && canUseMpesaForPremium
   var selectedGateway by remember { mutableStateOf("GOOGLE_PLAY") }
 
-  // Coin packs always use Google Play Billing; M-Pesa is strictly for Monthly Premium in Kenya
+  // Coin packs always use Google Play; M-Pesa only appears for Monthly Premium when profile country == Kenya
   LaunchedEffect(showMpesaOption) {
     if (!showMpesaOption) {
       selectedGateway = "GOOGLE_PLAY"
@@ -733,7 +663,6 @@ private fun BuyCreditSheet(
         .navigationBarsPadding()
         .imePadding(),
     ) {
-      // Top Header: "Buy credit" + Close (X)
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -758,7 +687,6 @@ private fun BuyCreditSheet(
 
       HorizontalDivider(color = SparkSlate200, thickness = 1.dp)
 
-      // Scrollable Radio Option Cards
       LazyColumn(
         modifier = Modifier
           .weight(1f)
@@ -793,7 +721,12 @@ private fun BuyCreditSheet(
               playDetails[product.productId]?.oneTimePurchaseOfferDetails?.formattedPrice
             }
             val estKes = (product.amountUsd * usdToKesRate).roundToInt().coerceAtLeast(1)
-            val localPriceText = playPrice ?: "Ksh ${kesFmt.format(estKes)}.00"
+            val fallbackPrice = if (canUseMpesaForPremium) {
+              "Ksh ${kesFmt.format(estKes)}.00"
+            } else {
+              String.format(Locale.US, "$%.2f", product.amountUsd)
+            }
+            val localPriceText = playPrice ?: fallbackPrice
             val titleText = if (isPremium) {
               String.format(Locale.US, "$%.2f Monthly Premium", product.amountUsd)
             } else {
@@ -828,7 +761,6 @@ private fun BuyCreditSheet(
                   .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.Top,
               ) {
-                // Circular Radio Indicator
                 Box(
                   modifier = Modifier
                     .padding(top = 2.dp)
@@ -906,7 +838,6 @@ private fun BuyCreditSheet(
         }
       }
 
-      // Sticky Bottom Payment Gateway Footer
       HorizontalDivider(color = SparkSlate200, thickness = 1.dp)
       Column(
         modifier = Modifier
@@ -915,7 +846,6 @@ private fun BuyCreditSheet(
           .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        // Gateway selector appears ONLY for Monthly Premium when user is in Kenya
         if (showMpesaOption) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1097,51 +1027,6 @@ private fun BuyCreditSheet(
             )
           }
         }
-      }
-    }
-  }
-}
-
-@Composable
-private fun TransactionRow(tx: CoinTransactionDto) {
-  val isCredit = tx.amount >= 0
-  Surface(
-    shape = RoundedCornerShape(14.dp),
-    color = SparkSurface,
-    border = BorderStroke(1.dp, SparkSlate200),
-    modifier = Modifier.fillMaxWidth(),
-  ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          tx.description.ifBlank { tx.type },
-          fontWeight = FontWeight.SemiBold,
-          fontSize = 13.sp,
-          color = SparkSlate900,
-        )
-        Text(
-          tx.createdAt.take(16).replace("T", " "),
-          fontSize = 11.sp,
-          color = SparkSlate500,
-        )
-      }
-      Column(horizontalAlignment = Alignment.End) {
-        Text(
-          if (isCredit) "+${tx.amount}" else "${tx.amount}",
-          fontWeight = FontWeight.ExtraBold,
-          fontSize = 15.sp,
-          color = if (isCredit) SparkGreen else SparkRed,
-        )
-        Text(
-          "Bal: ${tx.balanceAfter}",
-          fontSize = 11.sp,
-          color = SparkSlate500,
-        )
       }
     }
   }

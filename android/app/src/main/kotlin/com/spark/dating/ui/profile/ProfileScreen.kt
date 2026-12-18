@@ -73,6 +73,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
 import com.spark.dating.data.ApiResult
@@ -143,6 +144,8 @@ fun ProfileScreen(
   var displayName by remember(initialProfile) { mutableStateOf(initialProfile?.displayName.orEmpty()) }
   var bio by remember(initialProfile) { mutableStateOf(initialProfile?.bio.orEmpty()) }
   var city by remember(initialProfile) { mutableStateOf(initialProfile?.city.orEmpty()) }
+  var country by remember(initialProfile) { mutableStateOf(initialProfile?.country.orEmpty()) }
+  var countryMenuOpen by remember { mutableStateOf(false) }
   var gender by remember(initialProfile) {
     mutableStateOf(initialProfile?.gender?.trim()?.lowercase().orEmpty())
   }
@@ -683,6 +686,49 @@ fun ProfileScreen(
             }
           }
 
+          // Country Selector
+          Box(modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+              onClick = { countryMenuOpen = true },
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = if (country.isBlank()) "Select Country" else "Country: $country",
+                  color = if (country.isBlank()) SparkSlate500 else SparkSlate900,
+                )
+                Text("▼", color = SparkSlate500, fontSize = 11.sp)
+              }
+            }
+            DropdownMenu(
+              expanded = countryMenuOpen,
+              onDismissRequest = { countryMenuOpen = false },
+            ) {
+              listOf(
+                "Kenya", "Uganda", "Tanzania", "Rwanda", "Ethiopia",
+                "Nigeria", "South Africa", "Ghana", "Egypt",
+                "United Kingdom", "United States", "Canada", "Germany",
+                "France", "Netherlands", "Australia", "United Arab Emirates",
+                "India", "Other",
+              ).forEach { c ->
+                DropdownMenuItem(
+                  text = { Text(c) },
+                  onClick = {
+                    country = c
+                    countryMenuOpen = false
+                  },
+                )
+              }
+            }
+          }
+
           OutlinedTextField(
             value = city,
             onValueChange = { city = it },
@@ -803,6 +849,7 @@ fun ProfileScreen(
                     birthDate = birthDate,
                     gender = gender,
                     city = city.trim(),
+                    country = country.trim().ifBlank { null },
                     interests = interests,
                   )
                 )

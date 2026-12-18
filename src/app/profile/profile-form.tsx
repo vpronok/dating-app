@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react"
 import { GENDER_OPTIONS } from "@/lib/genders"
+import { COUNTRY_OPTIONS } from "@/lib/countries"
 
 type Photo = {
   id: string
@@ -26,6 +27,7 @@ type Profile = {
   birthDate: string | Date
   gender: string
   city: string | null
+  country?: string | null
   interests: string[]
   isVerified?: boolean
   photos: Photo[]
@@ -134,6 +136,7 @@ export default function ProfileForm({
     initialProfile?.gender ? initialProfile.gender.trim().toLowerCase() : ""
   )
   const [city, setCity] = useState(initialProfile?.city ?? "")
+  const [country, setCountry] = useState(initialProfile?.country ?? "")
   const [interests, setInterests] = useState<string[]>(initialProfile?.interests ?? [])
   const [interestInput, setInterestInput] = useState("")
   const [photos, setPhotos] = useState<Photo[]>(initialProfile?.photos ?? [])
@@ -243,6 +246,7 @@ export default function ProfileForm({
           birthDate,
           gender,
           city: city.trim(),
+          country: country.trim() || undefined,
           interests: finalInterests,
         }),
       })
@@ -796,21 +800,44 @@ export default function ProfileForm({
             </div>
           </fieldset>
 
-          {/* City */}
-          <div>
-            <label
-              htmlFor="city"
-              className="mb-1.5 block text-sm font-medium text-slate-700"
-            >
-              City
-            </label>
-            <input
-              id="city"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-pink-500 focus:ring-2 focus:ring-pink-200"
-              placeholder="e.g. Nairobi, Mombasa, Kisumu"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-            />
+          {/* Country & City */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="country"
+                className="mb-1.5 block text-sm font-medium text-slate-700"
+              >
+                Country
+              </label>
+              <select
+                id="country"
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-pink-500 focus:ring-2 focus:ring-pink-200"
+              >
+                <option value="">Select country</option>
+                {COUNTRY_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="city"
+                className="mb-1.5 block text-sm font-medium text-slate-700"
+              >
+                City
+              </label>
+              <input
+                id="city"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-pink-500 focus:ring-2 focus:ring-pink-200"
+                placeholder="e.g. Nairobi, Mombasa, London"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+              />
+            </div>
           </div>
 
           {/* Bio */}

@@ -80,6 +80,7 @@ data class ProfileDto(
   val birthDate: String = "",
   val gender: String = "",
   val city: String? = null,
+  val country: String? = null,
   val latitude: Double? = null,
   val longitude: Double? = null,
   val interests: List<String> = emptyList(),
@@ -99,6 +100,7 @@ data class ProfileUpdateRequest(
   val birthDate: String,
   val gender: String,
   val city: String? = null,
+  val country: String? = null,
   val interests: List<String> = emptyList(),
 )
 
@@ -162,6 +164,7 @@ data class WalletSummaryDto(
   val premiumUntil: String? = null,
   val isBoosted: Boolean = false,
   val boostedUntil: String? = null,
+  val country: String? = null,
   val pricing: PricingDto = PricingDto(),
 )
 
@@ -193,6 +196,7 @@ data class WalletDetailResponse(
   val premiumUntil: String? = null,
   val isBoosted: Boolean = false,
   val boostedUntil: String? = null,
+  val country: String? = null,
   val pricing: PricingDto = PricingDto(),
   val gateways: PaymentGatewaysDto = PaymentGatewaysDto(),
   val recentTransactions: List<CoinTransactionDto> = emptyList(),

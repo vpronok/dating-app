@@ -3,6 +3,7 @@ import { z } from "zod"
 import { getAuthUser } from "@/lib/mobile-auth"
 import { prisma } from "@/lib/prisma"
 import { getAppSettings } from "@/lib/app-settings"
+import { isKenyaCountry } from "@/lib/countries"
 import {
   calculateCoinPurchase,
   isSandboxPaymentsEnabled,
@@ -69,6 +70,19 @@ export async function POST(req: Request) {
 
   let normalizedPhone: string | null = null
   if (method === "MPESA_STK") {
+    const profile = await prisma.profile.findUnique({
+      where: { userId },
+      select: { country: true },
+    })
+    if (!isKenyaCountry(profile?.country)) {
+      return NextResponse.json(
+        {
+          error:
+            "M-Pesa is only available for users whose country is set to Kenya in their profile.",
+        },
+        { status: 403 }
+      )
+    }
     normalizedPhone = normalizeKenyanPhone(parsed.data.phoneNumber ?? "")
     if (!normalizedPhone) {
       return NextResponse.json(

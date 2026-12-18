@@ -1,10 +1,10 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   CheckCircle2,
-  Clock,
   Coins,
   CreditCard,
   Crown,
@@ -16,6 +16,7 @@ import {
   X,
   Zap,
 } from "lucide-react"
+import { isKenyaCountry } from "@/lib/countries"
 import {
   calculateCoinPurchase,
   MAX_RECHARGE_USD,
@@ -31,6 +32,7 @@ type WalletData = {
   premiumUntil: string | null
   isBoosted: boolean
   boostedUntil: string | null
+  country: string | null
   pricing: {
     messageCoinCost: number
     superLikeCoinCost: number
@@ -44,27 +46,6 @@ type WalletData = {
     mpesaConfigured: boolean
     paystackConfigured: boolean
   }
-  recentTransactions: Array<{
-    id: string
-    amount: number
-    balanceAfter: number
-    type: string
-    description: string
-    reference: string | null
-    createdAt: string
-  }>
-  recentPayments: Array<{
-    id: string
-    kind: string
-    provider: string
-    status: string
-    amountUsd: number
-    amountKes: number | null
-    coinsGranted: number
-    premiumDays: number
-    externalRef: string | null
-    createdAt: string
-  }>
 }
 
 type CreditOptionId =
@@ -99,18 +80,20 @@ export default function WalletClient({
 }) {
   const router = useRouter()
   const [wallet, setWallet] = useState<WalletData>(initialData)
+  const canUseMpesa = isKenyaCountry(wallet.country)
+
   const [sheetOpen, setSheetOpen] = useState(false)
   const [selectedOption, setSelectedOption] =
     useState<CreditOptionId>("pack_5")
   const [customAmountInput, setCustomAmountInput] = useState("10")
   const [method, setMethod] = useState<"MPESA_STK" | "CARD" | "SANDBOX">(
-    initialData.gateways.mpesaConfigured
+    isKenyaCountry(initialData.country) && initialData.gateways.mpesaConfigured
       ? "MPESA_STK"
       : initialData.gateways.paystackConfigured
         ? "CARD"
         : initialData.gateways.sandboxEnabled
           ? "SANDBOX"
-          : "MPESA_STK"
+          : "CARD"
   )
   const [phone, setPhone] = useState("")
   const [busy, setBusy] = useState(false)
@@ -133,7 +116,12 @@ export default function WalletClient({
           }
         : null
   )
-  const [historyTab, setHistoryTab] = useState<"ledger" | "payments">("ledger")
+
+  useEffect(() => {
+    if (!canUseMpesa && method === "MPESA_STK") {
+      setMethod(wallet.gateways.sandboxEnabled && !wallet.gateways.paystackConfigured ? "SANDBOX" : "CARD")
+    }
+  }, [canUseMpesa, method, wallet.gateways.paystackConfigured, wallet.gateways.sandboxEnabled])
 
   const rate = wallet.pricing.usdToKesRate
   const premiumUsd = wallet.pricing.premiumMonthlyPriceUsd
@@ -169,7 +157,6 @@ export default function WalletClient({
     router.refresh()
   }
 
-  // Prevent background page scroll while Buy credit sheet is open
   useEffect(() => {
     if (!sheetOpen) return
     const prev = document.body.style.overflow
@@ -182,7 +169,7 @@ export default function WalletClient({
   useEffect(() => {
     if (!pollingPaymentId) return
     let attempts = 0
-    const maxAttempts = 20 // 60 seconds total
+    const maxAttempts = 20
 
     const stopPolling = () => {
       if (pollTimerRef.current) {
@@ -229,7 +216,7 @@ export default function WalletClient({
         stopPolling()
         setFeedback({
           type: "info",
-          text: "Still waiting on M-Pesa confirmation. If you completed payment on your phone, refresh in a moment or ask an admin to verify it.",
+          text: "Still waiting on M-Pesa confirmation. If you completed payment on your phone, refresh in a moment or ask support to verify it.",
         })
         await refreshWallet()
       }
@@ -253,6 +240,13 @@ export default function WalletClient({
       setFeedback({
         type: "error",
         text: `Please enter an amount between $${MIN_RECHARGE_USD.toFixed(2)} and $${MAX_RECHARGE_USD.toFixed(2)}.`,
+      })
+      return
+    }
+    if (method === "MPESA_STK" && !canUseMpesa) {
+      setFeedback({
+        type: "error",
+        text: "M-Pesa is only available when your profile country is set to Kenya.",
       })
       return
     }
@@ -347,7 +341,7 @@ export default function WalletClient({
   const ctaLabel = (() => {
     if (busy) return "Processing…"
     if (pollingPaymentId) return "Waiting for M-Pesa PIN…"
-    if (method === "MPESA_STK") {
+    if (method === "MPESA_STK" && canUseMpesa) {
       return `Go to M-Pesa payment · KSh ${selectedKes.toLocaleString()}`
     }
     if (method === "CARD") {
@@ -358,7 +352,6 @@ export default function WalletClient({
 
   return (
     <div className="space-y-6">
-      {/* Main-page feedback banner (when sheet is closed) */}
       {!sheetOpen && feedback && (
         <div
           className={`flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm font-medium ${
@@ -374,7 +367,7 @@ export default function WalletClient({
         </div>
       )}
 
-      {/* Clean Credit Overview Card */}
+      {/* Clean Credit & Subscription Overview Card */}
       <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -392,7 +385,7 @@ export default function WalletClient({
               {wallet.isPremium ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">
                   <Crown className="h-3.5 w-3.5" />
-                  Premium active until{" "}
+                  Monthly Premium active until{" "}
                   {wallet.premiumUntil
                     ? new Date(wallet.premiumUntil).toLocaleDateString()
                     : "soon"}
@@ -400,8 +393,8 @@ export default function WalletClient({
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
                   <MessageCircle className="h-3.5 w-3.5 text-pink-500" />
-                  {wallet.freeMessagesRemaining} / {wallet.freeMessageLimit}{" "}
-                  free messages left
+                  Standard Plan · {wallet.freeMessagesRemaining} /{" "}
+                  {wallet.freeMessageLimit} free messages left
                 </span>
               )}
               {wallet.isBoosted && (
@@ -435,7 +428,7 @@ export default function WalletClient({
           </div>
         </div>
 
-        {/* Slim pricing guide */}
+        {/* Subscription & Feature Summary */}
         <div className="mt-5 grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-4 text-xs text-slate-600 sm:grid-cols-3">
           <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
             <MessageCircle className="h-4 w-4 shrink-0 text-pink-500" />
@@ -500,109 +493,6 @@ export default function WalletClient({
         </button>
       </section>
 
-      {/* Clean Activity & Payment History */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-          <h2 className="text-sm font-bold text-slate-900">Activity</h2>
-          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setHistoryTab("ledger")}
-              className={`rounded-md px-3 py-1 transition ${
-                historyTab === "ledger"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-500 hover:text-slate-900"
-              }`}
-            >
-              Credit Ledger
-            </button>
-            <button
-              type="button"
-              onClick={() => setHistoryTab("payments")}
-              className={`rounded-md px-3 py-1 transition ${
-                historyTab === "payments"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-500 hover:text-slate-900"
-              }`}
-            >
-              Payments
-            </button>
-          </div>
-        </div>
-
-        {historyTab === "ledger" ? (
-          wallet.recentTransactions.length === 0 ? (
-            <p className="px-5 py-10 text-center text-sm text-slate-400">
-              No credit activity yet. Click Recharge to add credit.
-            </p>
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {wallet.recentTransactions.map((t) => (
-                <li
-                  key={t.id}
-                  className="flex items-center justify-between gap-3 px-5 py-3.5"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-slate-900">
-                      {t.description}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {new Date(t.createdAt).toLocaleString()} · Balance:{" "}
-                      {t.balanceAfter}
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 text-sm font-bold ${
-                      t.amount >= 0 ? "text-emerald-600" : "text-rose-600"
-                    }`}
-                  >
-                    {t.amount >= 0 ? `+${t.amount}` : t.amount}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )
-        ) : wallet.recentPayments.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-slate-400">
-            No payments recorded yet.
-          </p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {wallet.recentPayments.map((p) => (
-              <li
-                key={p.id}
-                className="flex items-center justify-between gap-3 px-5 py-3.5"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-slate-900">
-                    {p.kind === "PREMIUM_MONTHLY"
-                      ? `Monthly Premium (${p.premiumDays}d)`
-                      : `${p.coinsGranted} Coins Credit`}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    {p.provider} · ${p.amountUsd.toFixed(2)}
-                    {p.amountKes ? ` (KSh ${p.amountKes.toLocaleString()})` : ""}{" "}
-                    · {new Date(p.createdAt).toLocaleString()}
-                  </p>
-                </div>
-                <span
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    p.status === "COMPLETED"
-                      ? "bg-emerald-50 text-emerald-700"
-                      : p.status === "PENDING"
-                        ? "bg-amber-50 text-amber-800"
-                        : "bg-rose-50 text-rose-700"
-                  }`}
-                >
-                  {p.status === "PENDING" && <Clock className="h-3 w-3" />}
-                  {p.status}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       {/* Pull-Up "Buy credit" Modal / Bottom Sheet */}
       {sheetOpen && (
         <div
@@ -614,7 +504,6 @@ export default function WalletClient({
           }}
         >
           <div className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-3xl dark:border-zinc-800 dark:bg-[#121417] dark:text-zinc-100">
-            {/* Sheet Header */}
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-zinc-800">
               <h2 className="text-lg font-bold tracking-tight">Buy credit</h2>
               <button
@@ -627,7 +516,6 @@ export default function WalletClient({
               </button>
             </div>
 
-            {/* Scrollable Credit Radio Options */}
             <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-4">
               {PACK_PRESETS.map((pack) => {
                 const q = calculateCoinPurchase(pack.amountUsd)
@@ -645,7 +533,6 @@ export default function WalletClient({
                         : "border-slate-200 bg-slate-50/70 hover:border-slate-300 dark:border-zinc-800 dark:bg-[#1c1f24] dark:hover:border-zinc-700"
                     }`}
                   >
-                    {/* Radio Indicator */}
                     <span
                       className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition ${
                         selected
@@ -670,8 +557,9 @@ export default function WalletClient({
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-                        Adds {q.coins} coins (${pack.amountUsd.toFixed(2)}) to
-                        your account for KSh {kes.toLocaleString()}
+                        {canUseMpesa
+                          ? `Adds ${q.coins} coins ($${pack.amountUsd.toFixed(2)}) to your account for KSh ${kes.toLocaleString()}`
+                          : `Adds ${q.coins} coins to your account for $${pack.amountUsd.toFixed(2)}`}
                       </p>
                     </div>
                   </button>
@@ -710,8 +598,9 @@ export default function WalletClient({
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-                    Unlimited messaging &amp; calls for 30 days for KSh{" "}
-                    {premiumKes.toLocaleString()}
+                    {canUseMpesa
+                      ? `Unlimited messaging & calls for 30 days for KSh ${premiumKes.toLocaleString()}`
+                      : `Unlimited messaging & calls for 30 days ($${premiumUsd.toFixed(2)})`}
                   </p>
                 </div>
               </button>
@@ -766,7 +655,9 @@ export default function WalletClient({
                         </div>
                         <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
                           {selectedQuote
-                            ? `${selectedQuote.coins} coins · KSh ${selectedKes.toLocaleString()}`
+                            ? canUseMpesa
+                              ? `${selectedQuote.coins} coins · KSh ${selectedKes.toLocaleString()}`
+                              : `${selectedQuote.coins} coins`
                             : `Enter $${MIN_RECHARGE_USD.toFixed(2)}–$${MAX_RECHARGE_USD.toFixed(2)}`}
                         </span>
                       </div>
@@ -782,20 +673,21 @@ export default function WalletClient({
 
             {/* Sticky Bottom Payment Gateway Footer */}
             <div className="space-y-3 border-t border-slate-200 bg-white px-4 pb-4 pt-3 dark:border-zinc-800 dark:bg-[#121417]">
-              {/* Gateway Selector Pills */}
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMethod("MPESA_STK")}
-                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
-                    method === "MPESA_STK"
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                      : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-zinc-800 dark:bg-[#1c1f24] dark:text-zinc-300"
-                  }`}
-                >
-                  <Smartphone className="h-3.5 w-3.5" />
-                  M-Pesa
-                </button>
+                {canUseMpesa && (
+                  <button
+                    type="button"
+                    onClick={() => setMethod("MPESA_STK")}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
+                      method === "MPESA_STK"
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-zinc-800 dark:bg-[#1c1f24] dark:text-zinc-300"
+                    }`}
+                  >
+                    <Smartphone className="h-3.5 w-3.5" />
+                    M-Pesa
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setMethod("CARD")}
@@ -824,8 +716,21 @@ export default function WalletClient({
                 )}
               </div>
 
-              {/* Inline M-Pesa Phone Input */}
-              {method === "MPESA_STK" && (
+              {!canUseMpesa && (
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Paying from Kenya?{" "}
+                  <Link
+                    href="/profile"
+                    onClick={() => setSheetOpen(false)}
+                    className="font-semibold text-emerald-600 underline dark:text-emerald-400"
+                  >
+                    Set your country to Kenya in Profile
+                  </Link>{" "}
+                  to unlock M-Pesa.
+                </p>
+              )}
+
+              {method === "MPESA_STK" && canUseMpesa && (
                 <input
                   type="tel"
                   value={phone}
@@ -835,7 +740,6 @@ export default function WalletClient({
                 />
               )}
 
-              {/* Sheet Feedback / STK Push Status */}
               {feedback && (
                 <div
                   className={`rounded-xl px-3 py-2 text-xs font-medium ${
@@ -850,7 +754,6 @@ export default function WalletClient({
                 </div>
               )}
 
-              {/* Primary Green CTA Button (matching reference screenshot) */}
               <button
                 type="button"
                 disabled={busy || Boolean(pollingPaymentId)}
