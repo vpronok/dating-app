@@ -15,24 +15,26 @@ import {
   SlidersHorizontal,
   Sparkles,
   Star,
+  Video,
   X,
   Zap,
 } from "lucide-react"
+import { useSocket } from "@/components/socket-provider"
+import { useCall } from "@/components/call-manager"
 
-type HistoryItem = {
+type VideoCallUser = {
   userId: string
   displayName: string
-  bio: string | null
-  city: string | null
   age: number
-  interests: string[]
+  city: string | null
+  bio: string | null
   isVerified?: boolean
-  photos: string[]
+  isBoosted?: boolean
+  photo: string | null
   distanceKm: number | null
-  swipeType: "LIKE" | "SUPERLIKE" | "PASS"
-  swipedAt: string
   isMatched: boolean
   conversationId: string | null
+  lastActiveAt: string
 }
 
 type Candidate = {
@@ -44,6 +46,8 @@ type Candidate = {
   interests: string[]
   isVerified?: boolean
   isBoosted?: boolean
+  previouslyLiked?: boolean
+  likedType?: "LIKE" | "SUPERLIKE" | null
   photos: string[]
   distanceKm: number | null
 }
@@ -83,9 +87,13 @@ export default function SwipeDeck({
   initialWallet: DiscoverWallet
 }) {
   const router = useRouter()
-  const [view, setView] = useState<"deck" | "liked" | "passed">("deck")
-  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([])
-  const [historyLoading, setHistoryLoading] = useState(false)
+  const { onlineUsers, queryPresence } = useSocket()
+  const { startCall, inCall } = useCall()
+  const [view, setView] = useState<"deck" | "video">("deck")
+  const [videoUsers, setVideoUsers] = useState<VideoCallUser[]>([])
+  const [videoLoading, setVideoLoading] = useState(false)
+  const [callingUserId, setCallingUserId] = useState<string | null>(null)
+  const [videoError, setVideoError] = useState<string | null>(null)
   const [msgTarget, setMsgTarget] = useState<{
     userId: string
     displayName: string
@@ -137,24 +145,74 @@ export default function SwipeDeck({
     load()
   }, [load])
 
-  const loadHistory = useCallback(async (filter: "liked" | "passed") => {
-    setHistoryLoading(true)
+  const loadVideoUsers = useCallback(async () => {
+    setVideoLoading(true)
+    setVideoError(null)
     try {
-      const res = await fetch(`/api/discover/history?filter=${filter}`)
+      const res = await fetch("/api/discover/video-call")
+      const data = await res.json().catch(() => ({}))
       if (res.ok) {
-        const data = await res.json()
-        setHistoryItems(data.items ?? [])
+        const list: VideoCallUser[] = data.users ?? []
+        setVideoUsers(list)
+        if (list.length > 0) {
+          queryPresence(list.map((u) => u.userId))
+        }
+      } else {
+        setVideoError(data.error ?? "Could not load users for video calling.")
       }
+    } catch {
+      setVideoError("Network error while loading video call list.")
     } finally {
-      setHistoryLoading(false)
+      setVideoLoading(false)
     }
-  }, [])
+  }, [queryPresence])
 
   useEffect(() => {
-    if (view === "liked" || view === "passed") {
-      loadHistory(view)
+    if (view === "video") {
+      loadVideoUsers()
     }
-  }, [view, loadHistory])
+  }, [view, loadVideoUsers])
+
+  async function startVideoCallWithUser(user: VideoCallUser) {
+    if (callingUserId || inCall) return
+    setCallingUserId(user.userId)
+    setVideoError(null)
+    try {
+      let convoId = user.conversationId
+      if (!convoId) {
+        const res = await fetch("/api/discover/video-call", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetUserId: user.userId }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data.conversationId) {
+          setVideoError(data.error ?? "Could not start video call right now.")
+          return
+        }
+        convoId = data.conversationId
+        setVideoUsers((prev) =>
+          prev.map((u) =>
+            u.userId === user.userId
+              ? { ...u, conversationId: convoId, isMatched: true }
+              : u
+          )
+        )
+      }
+
+      await startCall({
+        conversationId: convoId!,
+        otherUserId: user.userId,
+        otherName: user.displayName,
+        otherPhoto: user.photo,
+        mode: "VIDEO",
+      })
+    } catch {
+      setVideoError("Network error while initiating video call.")
+    } finally {
+      setCallingUserId(null)
+    }
+  }
 
   async function sendDirectMessage(e: React.FormEvent) {
     e.preventDefault()
@@ -189,25 +247,6 @@ export default function SwipeDeck({
       setMsgError("Network error while sending message")
     } finally {
       setMsgBusy(false)
-    }
-  }
-
-  async function likeFromHistory(item: HistoryItem) {
-    const res = await fetch("/api/swipe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ swipeeId: item.userId, type: "LIKE" }),
-    })
-    if (res.ok) {
-      const data = await res.json()
-      setHistoryItems((prev) => prev.filter((x) => x.userId !== item.userId))
-      if (data.match) {
-        setMatchModal({
-          displayName: item.displayName,
-          photo: item.photos[0] ?? null,
-          conversationId: data.conversationId ?? null,
-        })
-      }
     }
   }
 
@@ -373,27 +412,31 @@ export default function SwipeDeck({
   }
 
   const viewSwitcher = (
-    <div className="mb-4 grid w-full max-w-md grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1">
-      {(
-        [
-          ["deck", "Discover"],
-          ["liked", "Liked"],
-          ["passed", "Passed"],
-        ] as const
-      ).map(([key, label]) => (
-        <button
-          key={key}
-          type="button"
-          onClick={() => setView(key)}
-          className={`rounded-xl py-2 text-xs font-semibold transition ${
-            view === key
-              ? "bg-white text-pink-600 shadow-xs"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          {label}
-        </button>
-      ))}
+    <div className="mb-4 grid w-full max-w-md grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1">
+      <button
+        type="button"
+        onClick={() => setView("deck")}
+        className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition ${
+          view === "deck"
+            ? "bg-white text-pink-600 shadow-xs"
+            : "text-slate-600 hover:text-slate-900"
+        }`}
+      >
+        <Compass className="h-3.5 w-3.5" />
+        <span>Discover</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setView("video")}
+        className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition ${
+          view === "video"
+            ? "bg-white text-pink-600 shadow-xs"
+            : "text-slate-600 hover:text-slate-900"
+        }`}
+      >
+        <Video className="h-3.5 w-3.5" />
+        <span>Video Call</span>
+      </button>
     </div>
   )
 
@@ -448,99 +491,127 @@ export default function SwipeDeck({
     </div>
   )
 
-  if (view !== "deck") {
+  if (view === "video") {
+    const sortedVideoUsers = [...videoUsers].sort((a, b) => {
+      const aOnline = Boolean(onlineUsers[a.userId])
+      const bOnline = Boolean(onlineUsers[b.userId])
+      if (aOnline !== bOnline) return aOnline ? -1 : 1
+      return 0
+    })
+
     return (
       <div className="w-full max-w-md">
         {viewSwitcher}
-        {historyLoading ? (
-          <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center text-sm text-slate-500">
-            Loading {view} profiles…
+        {videoError && (
+          <div className="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+            {videoError}
           </div>
-        ) : historyItems.length === 0 ? (
+        )}
+        <div className="mb-3 flex items-center justify-between px-1">
+          <p className="text-xs font-semibold text-slate-500">
+            Tap Video Call to start a live face-to-face call
+          </p>
+          <button
+            type="button"
+            onClick={loadVideoUsers}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-pink-600 hover:text-pink-700"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Refresh
+          </button>
+        </div>
+
+        {videoLoading ? (
+          <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center text-sm text-slate-500">
+            Loading people available to video call…
+          </div>
+        ) : sortedVideoUsers.length === 0 ? (
           <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-pink-50 text-pink-500">
+              <Video className="h-6 w-6" />
+            </div>
             <h2 className="text-base font-bold text-slate-900">
-              {view === "liked" ? "No liked profiles yet" : "No passed profiles yet"}
+              No one available right now
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              {view === "liked"
-                ? "People you Like or Super Like appear here so you can send a message request anytime."
-                : "People you passed on appear here in case you change your mind or want to send a message request."}
+              Check back shortly or swipe in Discover to meet more people.
             </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {historyItems.map((item) => (
-              <div
-                key={item.userId}
-                className="flex items-center gap-3.5 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs"
-              >
-                {item.photos[0] ? (
-                  <img
-                    src={item.photos[0]}
-                    alt={item.displayName}
-                    className="h-16 w-16 shrink-0 rounded-xl object-cover"
-                  />
-                ) : (
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-pink-500 to-rose-500 text-lg font-bold text-white">
-                    {getInitials(item.displayName)}
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1">
-                    <span className="truncate font-bold text-slate-900">
-                      {item.displayName}, {item.age}
-                    </span>
-                    {item.isVerified && (
-                      <BadgeCheck className="h-4 w-4 shrink-0 text-sky-500" />
-                    )}
-                  </div>
-                  {(item.city || item.distanceKm != null) && (
-                    <p className="text-xs text-slate-500">
-                      {[item.city, item.distanceKm != null ? `${item.distanceKm} km` : null]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  )}
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {view === "passed" && (
-                      <button
-                        type="button"
-                        onClick={() => likeFromHistory(item)}
-                        className="inline-flex items-center gap-1 rounded-full border border-pink-300 bg-pink-50 px-3 py-1 text-xs font-semibold text-pink-600 hover:bg-pink-100"
-                      >
-                        <Heart className="h-3 w-3 fill-current" />
-                        Like
-                      </button>
-                    )}
-                    {item.conversationId ? (
-                      <Link
-                        href={`/chat/${item.conversationId}`}
-                        className="inline-flex items-center gap-1 rounded-full bg-pink-500 px-3.5 py-1 text-xs font-semibold text-white hover:bg-pink-600"
-                      >
-                        <MessageCircle className="h-3 w-3" />
-                        Open Chat
-                      </Link>
+            {sortedVideoUsers.map((user) => {
+              const isOnline = Boolean(onlineUsers[user.userId])
+              const isCalling = callingUserId === user.userId
+              return (
+                <div
+                  key={user.userId}
+                  className="flex items-center gap-3.5 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs"
+                >
+                  <div className="relative shrink-0">
+                    {user.photo ? (
+                      <img
+                        src={user.photo}
+                        alt={user.displayName}
+                        className="h-15 w-15 rounded-full object-cover ring-2 ring-slate-100"
+                      />
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMsgDraft("")
-                          setMsgError("")
-                          setMsgTarget({
-                            userId: item.userId,
-                            displayName: item.displayName,
-                          })
-                        }}
-                        className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-3.5 py-1 text-xs font-semibold text-white hover:bg-violet-700"
-                      >
-                        <MessageCircle className="h-3 w-3" />
-                        Message
-                      </button>
+                      <div className="flex h-15 w-15 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-500 text-base font-bold text-white">
+                        {getInitials(user.displayName)}
+                      </div>
                     )}
+                    <span
+                      title={isOnline ? "Online" : "Offline"}
+                      className={`absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full ring-2 ring-white ${
+                        isOnline ? "bg-emerald-500" : "bg-slate-400"
+                      }`}
+                    />
                   </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1">
+                      <span className="truncate font-bold text-slate-900">
+                        {user.displayName}, {user.age}
+                      </span>
+                      {user.isVerified && (
+                        <BadgeCheck className="h-4 w-4 shrink-0 text-sky-500" />
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                      <span
+                        className={
+                          isOnline
+                            ? "font-semibold text-emerald-600"
+                            : "text-slate-500"
+                        }
+                      >
+                        {isOnline ? "Online" : "Offline"}
+                      </span>
+                      {(user.city || user.distanceKm != null) && (
+                        <span>
+                          {" · "}
+                          {[
+                            user.city,
+                            user.distanceKm != null ? `${user.distanceKm} km` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isCalling || inCall}
+                    onClick={() => startVideoCallWithUser(user)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-xs transition hover:bg-emerald-400 disabled:opacity-50"
+                  >
+                    <Video className="h-3.5 w-3.5" />
+                    <span>{isCalling ? "Calling…" : "Video Call"}</span>
+                  </button>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
         {messageModal}
@@ -603,7 +674,7 @@ export default function SwipeDeck({
           </h2>
           <p className="mt-1.5 text-sm text-slate-500">
             No more profiles match your current filters right now. Try expanding
-            your distance or age range, or check your Liked &amp; Passed tabs.
+            your distance or age range, or switch to the Video Call tab.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2.5">
             <button
@@ -749,6 +820,14 @@ export default function SwipeDeck({
                 />
               ))}
             </div>
+          )}
+
+          {/* Previously Liked Badge on Candidate */}
+          {current.previouslyLiked && (
+            <span className="pointer-events-none absolute left-3 top-7 z-20 inline-flex items-center gap-1 rounded-full bg-pink-600/90 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-xs backdrop-blur-xs">
+              <Heart className="h-3 w-3 fill-current" />
+              <span>{current.likedType === "SUPERLIKE" ? "Super Liked" : "Liked"}</span>
+            </span>
           )}
 
           {/* Boosted Indicator on Candidate */}

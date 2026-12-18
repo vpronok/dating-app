@@ -130,6 +130,12 @@ class SparkRepository(
 
   suspend fun getDiscover(): ApiResult<DiscoverResponse> = safeCall { api.getDiscover() }
 
+  suspend fun getVideoCallUsers(): ApiResult<VideoCallUsersResponse> =
+    safeCall { api.getVideoCallUsers() }
+
+  suspend fun prepareDirectVideoCall(targetUserId: String): ApiResult<StartDirectVideoCallResponse> =
+    safeCall { api.prepareDirectVideoCall(StartDirectVideoCallRequest(targetUserId)) }
+
   suspend fun getDiscoverHistory(filter: String = "all"): ApiResult<DiscoverHistoryResponse> =
     safeCall { api.getDiscoverHistory(filter) }
 
@@ -174,6 +180,20 @@ class SparkRepository(
   ): ApiResult<GooglePlayVerifyResponse> = safeCall {
     api.verifyGooglePlayPurchase(GooglePlayVerifyRequest(productId, purchaseToken, orderId))
   }
+
+  suspend fun startMpesaPremiumCheckout(phoneNumber: String): ApiResult<MpesaCheckoutResponse> =
+    safeCall {
+      api.startMpesaCheckout(
+        MpesaCheckoutRequest(
+          kind = "PREMIUM_MONTHLY",
+          method = "MPESA_STK",
+          phoneNumber = phoneNumber.trim(),
+        )
+      )
+    }
+
+  suspend fun getMpesaStatus(paymentId: String): ApiResult<MpesaStatusResponse> =
+    safeCall { api.getMpesaStatus(paymentId) }
 
   suspend fun registerFcmToken(token: String) {
     sessionStore.saveFcmToken(token)

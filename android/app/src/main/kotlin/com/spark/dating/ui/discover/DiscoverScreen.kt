@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MonetizationOn
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,6 +60,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -80,13 +84,14 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.spark.dating.data.ApiResult
 import com.spark.dating.data.CandidateDto
-import com.spark.dating.data.HistoryCandidateDto
 import com.spark.dating.data.MatchOtherUserDto
 import com.spark.dating.data.SparkRepository
+import com.spark.dating.data.VideoCallUserDto
 import com.spark.dating.data.WalletSummaryDto
 import com.spark.dating.data.resolveMediaUrl
 import com.spark.dating.ui.theme.SparkAmber
 import com.spark.dating.ui.theme.SparkBg
+import com.spark.dating.ui.theme.SparkEmerald
 import com.spark.dating.ui.theme.SparkGreen
 import com.spark.dating.ui.theme.SparkPink
 import com.spark.dating.ui.theme.SparkPinkSoft
@@ -104,8 +109,7 @@ import kotlin.math.abs
 
 private enum class DiscoverView(val label: String) {
   DECK("Discover"),
-  LIKED("Liked"),
-  PASSED("Passed"),
+  VIDEO_CALL("Video Call"),
 }
 
 private data class MatchCelebration(
@@ -126,15 +130,19 @@ fun DiscoverScreen(
   onOpenWallet: () -> Unit,
   onOpenSettings: () -> Unit,
   onOpenChat: (conversationId: String, otherUser: MatchOtherUserDto) -> Unit,
+  onStartVideoCall: (conversationId: String, otherUser: MatchOtherUserDto) -> Unit = { _, _ -> },
 ) {
   val scope = rememberCoroutineScope()
+  val socketManager = repository.socketManager
+  val onlineUsers by socketManager.onlineUsers.collectAsState()
   var activeView by remember { mutableStateOf(DiscoverView.DECK) }
 
   var candidates by remember { mutableStateOf<List<CandidateDto>>(emptyList()) }
   var loading by remember { mutableStateOf(true) }
 
-  var historyItems by remember { mutableStateOf<List<HistoryCandidateDto>>(emptyList()) }
-  var historyLoading by remember { mutableStateOf(false) }
+  var videoUsers by remember { mutableStateOf<List<VideoCallUserDto>>(emptyList()) }
+  var videoLoading by remember { mutableStateOf(false) }
+  var callingUserId by remember { mutableStateOf<String?>(null) }
 
   var swiping by remember { mutableStateOf(false) }
   var boosting by remember { mutableStateOf(false) }
@@ -161,15 +169,57 @@ fun DiscoverScreen(
     }
   }
 
-  fun loadHistory(filter: String) {
+  fun loadVideoUsers() {
     scope.launch {
-      historyLoading = true
+      videoLoading = true
       errorMessage = null
-      when (val res = repository.getDiscoverHistory(filter)) {
-        is ApiResult.Success -> historyItems = res.data.items
+      when (val res = repository.getVideoCallUsers()) {
+        is ApiResult.Success -> {
+          videoUsers = res.data.users
+          if (res.data.users.isNotEmpty()) {
+            socketManager.queryPresence(res.data.users.map { it.userId })
+          }
+        }
         is ApiResult.Error -> errorMessage = res.message
       }
-      historyLoading = false
+      videoLoading = false
+    }
+  }
+
+  fun startDirectVideoCall(user: VideoCallUserDto) {
+    if (callingUserId != null) return
+    val fallbackOther = MatchOtherUserDto(
+      id = user.userId,
+      displayName = user.displayName,
+      city = user.city,
+      bio = user.bio,
+      isVerified = user.isVerified,
+      photo = user.photo,
+      lastActiveAt = user.lastActiveAt,
+    )
+    if (!user.conversationId.isNullOrBlank()) {
+      onStartVideoCall(user.conversationId, fallbackOther)
+      return
+    }
+    scope.launch {
+      callingUserId = user.userId
+      errorMessage = null
+      when (val res = repository.prepareDirectVideoCall(user.userId)) {
+        is ApiResult.Success -> {
+          val convoId = res.data.conversationId
+          val other = res.data.otherUser ?: fallbackOther
+          if (!convoId.isNullOrBlank()) {
+            videoUsers = videoUsers.map {
+              if (it.userId == user.userId) it.copy(conversationId = convoId, isMatched = true) else it
+            }
+            onStartVideoCall(convoId, other)
+          } else {
+            errorMessage = "Could not start video call right now."
+          }
+        }
+        is ApiResult.Error -> errorMessage = res.message
+      }
+      callingUserId = null
     }
   }
 
@@ -180,8 +230,7 @@ fun DiscoverScreen(
   LaunchedEffect(activeView) {
     when (activeView) {
       DiscoverView.DECK -> Unit
-      DiscoverView.LIKED -> loadHistory("liked")
-      DiscoverView.PASSED -> loadHistory("passed")
+      DiscoverView.VIDEO_CALL -> loadVideoUsers()
     }
   }
 
@@ -226,37 +275,6 @@ fun DiscoverScreen(
             errorMessage = res.message
           }
         }
-      }
-      swiping = false
-    }
-  }
-
-  fun likeFromHistory(item: HistoryCandidateDto) {
-    if (swiping) return
-    scope.launch {
-      swiping = true
-      errorMessage = null
-      statusMessage = null
-      when (val res = repository.swipe(item.userId, "LIKE")) {
-        is ApiResult.Success -> {
-          historyItems = historyItems.filterNot { it.userId == item.userId }
-          if (res.data.match && !res.data.conversationId.isNullOrBlank()) {
-            matchCelebration = MatchCelebration(
-              conversationId = res.data.conversationId,
-              otherUser = MatchOtherUserDto(
-                id = item.userId,
-                displayName = item.displayName,
-                city = item.city,
-                bio = item.bio,
-                isVerified = item.isVerified,
-                photo = item.photos.firstOrNull(),
-              ),
-            )
-          } else {
-            statusMessage = "Moved ${item.displayName} to your Liked list!"
-          }
-        }
-        is ApiResult.Error -> errorMessage = res.message
       }
       swiping = false
     }
@@ -417,7 +435,7 @@ fun DiscoverScreen(
       colors = TopAppBarDefaults.topAppBarColors(containerColor = SparkSurface),
     )
 
-    // Segmented switcher: Discover | Liked | Passed
+    // Segmented switcher: Discover | Video Call
     Surface(
       color = SparkSurface,
       modifier = Modifier.fillMaxWidth(),
@@ -435,20 +453,31 @@ fun DiscoverScreen(
           val selected = activeView == tab
           Surface(
             shape = RoundedCornerShape(11.dp),
-            color = if (selected) Color.White else Color.Transparent,
+            color = if (selected) SparkSurface else Color.Transparent,
             shadowElevation = if (selected) 1.dp else 0.dp,
             modifier = Modifier
               .weight(1f)
               .clickable { activeView = tab },
           ) {
-            Text(
-              text = tab.label,
-              textAlign = TextAlign.Center,
-              fontSize = 13.sp,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              color = if (selected) SparkPink else SparkSlate500,
-              modifier = Modifier.padding(vertical = 8.dp),
-            )
+            Row(
+              modifier = Modifier.padding(vertical = 9.dp),
+              horizontalArrangement = Arrangement.Center,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = if (tab == DiscoverView.DECK) Icons.Filled.Explore else Icons.Filled.Videocam,
+                contentDescription = null,
+                tint = if (selected) SparkPink else SparkSlate500,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text = tab.label,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) SparkPink else SparkSlate500,
+              )
+            }
           }
         }
       }
@@ -489,33 +518,14 @@ fun DiscoverScreen(
       }
     }
 
-    if (activeView != DiscoverView.DECK) {
-      HistoryListSection(
-        view = activeView,
-        items = historyItems,
-        loading = historyLoading,
-        busy = swiping,
-        onRefresh = {
-          loadHistory(if (activeView == DiscoverView.LIKED) "liked" else "passed")
-        },
-        onLike = { likeFromHistory(it) },
-        onOpenChat = { item ->
-          val other = MatchOtherUserDto(
-            id = item.userId,
-            displayName = item.displayName,
-            city = item.city,
-            bio = item.bio,
-            isVerified = item.isVerified,
-            photo = item.photos.firstOrNull(),
-          )
-          if (!item.conversationId.isNullOrBlank()) {
-            onOpenChat(item.conversationId, other)
-          } else {
-            messageDraft = ""
-            messageError = null
-            messageTarget = MessageRequestTarget(other)
-          }
-        },
+    if (activeView == DiscoverView.VIDEO_CALL) {
+      VideoCallListSection(
+        users = videoUsers,
+        onlineUsers = onlineUsers,
+        loading = videoLoading,
+        callingUserId = callingUserId,
+        onRefresh = { loadVideoUsers() },
+        onVideoCall = { startDirectVideoCall(it) },
       )
     } else {
       Box(
@@ -918,14 +928,13 @@ fun DiscoverScreen(
 }
 
 @Composable
-private fun HistoryListSection(
-  view: DiscoverView,
-  items: List<HistoryCandidateDto>,
+private fun VideoCallListSection(
+  users: List<VideoCallUserDto>,
+  onlineUsers: Map<String, Boolean>,
   loading: Boolean,
-  busy: Boolean,
+  callingUserId: String?,
   onRefresh: () -> Unit,
-  onLike: (HistoryCandidateDto) -> Unit,
-  onOpenChat: (HistoryCandidateDto) -> Unit,
+  onVideoCall: (VideoCallUserDto) -> Unit,
 ) {
   if (loading) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -934,7 +943,11 @@ private fun HistoryListSection(
     return
   }
 
-  if (items.isEmpty()) {
+  val sortedUsers = remember(users, onlineUsers) {
+    users.sortedByDescending { onlineUsers[it.userId] == true }
+  }
+
+  if (sortedUsers.isEmpty()) {
     Box(
       modifier = Modifier
         .fillMaxSize()
@@ -953,18 +966,28 @@ private fun HistoryListSection(
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          Box(
+            modifier = Modifier
+              .size(52.dp)
+              .clip(CircleShape)
+              .background(SparkPinkSoft),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              Icons.Filled.Videocam,
+              contentDescription = null,
+              tint = SparkPink,
+              modifier = Modifier.size(26.dp),
+            )
+          }
           Text(
-            text = if (view == DiscoverView.LIKED) "No liked profiles yet" else "No passed profiles yet",
+            text = "No one available right now",
             fontWeight = FontWeight.Bold,
             fontSize = 16.sp,
             color = SparkSlate900,
           )
           Text(
-            text = if (view == DiscoverView.LIKED) {
-              "People you Like or Super Like will appear here so you can send them a message request anytime."
-            } else {
-              "People you pass on will appear here in case you change your mind or want to send a message request."
-            },
+            text = "Check back shortly or swipe in Discover to meet more people.",
             fontSize = 13.sp,
             color = SparkSlate500,
             textAlign = TextAlign.Center,
@@ -985,7 +1008,32 @@ private fun HistoryListSection(
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    items(items, key = { it.userId }) { item ->
+    item {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(bottom = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Tap Video Call to connect face-to-face",
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Medium,
+          color = SparkSlate500,
+        )
+        TextButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 8.dp)) {
+          Icon(Icons.Filled.Refresh, contentDescription = null, tint = SparkPink, modifier = Modifier.size(15.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("Refresh", color = SparkPink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
+    }
+
+    items(sortedUsers, key = { it.userId }) { user ->
+      val isOnline = onlineUsers[user.userId] == true
+      val isCalling = callingUserId == user.userId
+
       Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = SparkSurface),
@@ -998,29 +1046,39 @@ private fun HistoryListSection(
             .padding(12.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          val photo = resolveMediaUrl(item.photos.firstOrNull())
-          Box(
-            modifier = Modifier
-              .size(60.dp)
-              .clip(RoundedCornerShape(14.dp))
-              .background(SparkPinkSoft),
-            contentAlignment = Alignment.Center,
-          ) {
-            if (photo != null) {
-              AsyncImage(
-                model = photo,
-                contentDescription = item.displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-              )
-            } else {
-              Icon(
-                Icons.Filled.Person,
-                contentDescription = null,
-                tint = SparkPink,
-                modifier = Modifier.size(28.dp),
-              )
+          Box(modifier = Modifier.size(56.dp)) {
+            val photo = resolveMediaUrl(user.photo)
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(SparkPinkSoft),
+              contentAlignment = Alignment.Center,
+            ) {
+              if (photo != null) {
+                AsyncImage(
+                  model = photo,
+                  contentDescription = user.displayName,
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize(),
+                )
+              } else {
+                Icon(
+                  Icons.Filled.Person,
+                  contentDescription = null,
+                  tint = SparkPink,
+                  modifier = Modifier.size(28.dp),
+                )
+              }
             }
+            Box(
+              modifier = Modifier
+                .size(14.dp)
+                .align(Alignment.BottomEnd)
+                .clip(CircleShape)
+                .background(if (isOnline) SparkGreen else SparkSlate500.copy(alpha = 0.55f))
+                .border(2.dp, SparkSurface, CircleShape),
+            )
           }
 
           Spacer(Modifier.width(12.dp))
@@ -1031,14 +1089,14 @@ private fun HistoryListSection(
               horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
               Text(
-                "${item.displayName}, ${item.age}",
+                "${user.displayName}, ${user.age}",
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
                 color = SparkSlate900,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
-              if (item.isVerified) {
+              if (user.isVerified) {
                 Icon(
                   Icons.Filled.Verified,
                   contentDescription = "Verified",
@@ -1047,60 +1105,42 @@ private fun HistoryListSection(
                 )
               }
             }
-
             val sub = buildList {
-              item.city?.takeIf { it.isNotBlank() }?.let { add(it) }
-              item.distanceKm?.let { add("$it km") }
+              add(if (isOnline) "Online" else "Offline")
+              user.city?.takeIf { it.isNotBlank() }?.let { add(it) }
+              user.distanceKm?.let { add("$it km") }
             }.joinToString(" · ")
-            if (sub.isNotBlank()) {
-              Text(sub, fontSize = 12.sp, color = SparkSlate500)
-            }
+            Text(
+              text = sub,
+              fontSize = 12.sp,
+              color = if (isOnline) SparkGreen else SparkSlate500,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
 
-            if (!item.bio.isNullOrBlank()) {
-              Text(
-                item.bio,
-                fontSize = 12.sp,
-                color = SparkSlate500,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+          Spacer(Modifier.width(8.dp))
+
+          Button(
+            onClick = { onVideoCall(user) },
+            enabled = callingUserId == null,
+            shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            colors = ButtonDefaults.buttonColors(
+              containerColor = SparkEmerald,
+              contentColor = Color(0xFF052E16),
+            ),
+          ) {
+            if (isCalling) {
+              CircularProgressIndicator(
+                color = Color(0xFF052E16),
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(14.dp),
               )
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              if (view == DiscoverView.PASSED) {
-                OutlinedButton(
-                  onClick = { onLike(item) },
-                  enabled = !busy,
-                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                  border = BorderStroke(1.dp, SparkPink),
-                  colors = ButtonDefaults.outlinedButtonColors(contentColor = SparkPink),
-                  modifier = Modifier.height(34.dp),
-                ) {
-                  Icon(Icons.Filled.Favorite, contentDescription = null, modifier = Modifier.size(14.dp))
-                  Spacer(Modifier.width(4.dp))
-                  Text("Like", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-              }
-
-              Button(
-                onClick = { onOpenChat(item) },
-                enabled = !busy,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = if (item.isMatched) SparkPink else SparkViolet,
-                ),
-                modifier = Modifier.height(34.dp),
-              ) {
-                Icon(Icons.Filled.ChatBubble, contentDescription = null, modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(
-                  if (item.isMatched) "Chat" else "Message",
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.SemiBold,
-                )
-              }
+            } else {
+              Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(5.dp))
+              Text("Call", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -1137,7 +1177,7 @@ private fun SwipeableCandidateCard(
   Card(
     shape = RoundedCornerShape(26.dp),
     elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-    colors = CardDefaults.cardColors(containerColor = SparkSlate900),
+    colors = CardDefaults.cardColors(containerColor = Color(0xFF14171D)),
     modifier = Modifier
       .fillMaxSize()
       .graphicsLayer {
@@ -1233,6 +1273,35 @@ private fun SwipeableCandidateCard(
                 .background(
                   if (idx == photoIndex) Color.White else Color.White.copy(alpha = 0.35f)
                 ),
+            )
+          }
+        }
+      }
+
+      if (candidate.previouslyLiked) {
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = SparkPink.copy(alpha = 0.9f),
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(top = 24.dp, start = 14.dp),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              Icons.Filled.Favorite,
+              contentDescription = null,
+              tint = Color.White,
+              modifier = Modifier.size(12.dp),
+            )
+            Text(
+              text = if (candidate.likedType == "SUPERLIKE") "Super Liked" else "Liked",
+              color = Color.White,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
             )
           }
         }

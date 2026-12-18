@@ -494,6 +494,42 @@ fun SparkApp(container: AppContainer) {
     )
   }
 
+  // Shared Voice/Video call launcher (used by both ChatScreen and Discover Video Call tab)
+  fun launchCall(conversationId: String, otherUser: MatchOtherUserDto, mode: String) {
+    if (startingCall || activeCall != null) return
+    startingCall = true
+    scope.launch {
+      try {
+        val res = socketManager.inviteCall(conversationId, mode)
+        if (res.ok && res.callId != null && res.roomName != null) {
+          activeCall = ActiveCallSession(
+            callId = res.callId,
+            conversationId = conversationId,
+            roomName = res.roomName,
+            mode = mode,
+            role = "CALLER",
+            otherUserId = otherUser.id,
+            otherName = otherUser.displayName,
+            otherPhoto = otherUser.photo,
+            phase = "RINGING",
+            coinsPerMinute = res.coinsPerMinute,
+            isPremium = res.isPremium,
+            coinBalance = res.coinBalance,
+            initialQuality = me?.preference?.videoCallQuality ?: "DATA_SAVER",
+          )
+        } else {
+          callNoticeDialog = Triple(
+            if (res.code == "INSUFFICIENT_COINS") "More coins needed" else "Could not start call",
+            res.error ?: "Unable to place call right now.",
+            res.code == "INSUFFICIENT_COINS",
+          )
+        }
+      } finally {
+        startingCall = false
+      }
+    }
+  }
+
   // Full-screen overlay routes (Chat / Settings)
   when (val active = overlay) {
     is ActiveOverlay.Chat -> {
@@ -513,40 +549,7 @@ fun SparkApp(container: AppContainer) {
             )
           )
         },
-        onStartCall = { mode ->
-          if (startingCall || activeCall != null) return@ChatScreen
-          startingCall = true
-          scope.launch {
-            try {
-              val res = socketManager.inviteCall(active.conversationId, mode)
-              if (res.ok && res.callId != null && res.roomName != null) {
-                activeCall = ActiveCallSession(
-                  callId = res.callId,
-                  conversationId = active.conversationId,
-                  roomName = res.roomName,
-                  mode = mode,
-                  role = "CALLER",
-                  otherUserId = active.otherUser.id,
-                  otherName = active.otherUser.displayName,
-                  otherPhoto = active.otherUser.photo,
-                  phase = "RINGING",
-                  coinsPerMinute = res.coinsPerMinute,
-                  isPremium = res.isPremium,
-                  coinBalance = res.coinBalance,
-                  initialQuality = me?.preference?.videoCallQuality ?: "DATA_SAVER",
-                )
-              } else {
-                callNoticeDialog = Triple(
-                  if (res.code == "INSUFFICIENT_COINS") "More coins needed" else "Could not start call",
-                  res.error ?: "Unable to place call right now.",
-                  res.code == "INSUFFICIENT_COINS",
-                )
-              }
-            } finally {
-              startingCall = false
-            }
-          }
-        },
+        onStartCall = { mode -> launchCall(active.conversationId, active.otherUser, mode) },
         onOpenWallet = {
           overlay = ActiveOverlay.None
           selectedTab = MainTab.WALLET
@@ -642,6 +645,9 @@ fun SparkApp(container: AppContainer) {
           onOpenChat = { convoId, other ->
             overlay = ActiveOverlay.Chat(convoId, other)
           },
+          onStartVideoCall = { convoId, other ->
+            launchCall(convoId, other, "VIDEO")
+          },
         )
         MainTab.MATCHES -> MatchesScreen(
           repository = repository,
@@ -654,6 +660,7 @@ fun SparkApp(container: AppContainer) {
         MainTab.WALLET -> WalletScreen(
           repository = repository,
           billingManager = container.billingManager,
+          profile = me?.profile,
           onWalletUpdated = { refreshMe() },
         )
         MainTab.PROFILE -> ProfileScreen(

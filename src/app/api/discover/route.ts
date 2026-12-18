@@ -29,19 +29,32 @@ export async function GET(req: Request) {
   const maxDistanceKm = pref?.maxDistanceKm ?? 50
   const seekingGenders = pref?.seekingGenders ?? []
 
-  const swiped = await prisma.swipe.findMany({
-    where: { swiperId: meId },
-    select: { swipeeId: true },
-  })
-  const swipedIds = swiped.map((s) => s.swipeeId)
+  // Keep previously liked profiles in Discover; only exclude passed & blocked users
+  const [swipes, blocks] = await Promise.all([
+    prisma.swipe.findMany({
+      where: { swiperId: meId },
+      select: { swipeeId: true, type: true },
+    }),
+    prisma.block.findMany({
+      where: { OR: [{ blockerId: meId }, { blockedId: meId }] },
+      select: { blockerId: true, blockedId: true },
+    }),
+  ])
 
-  const blocks = await prisma.block.findMany({
-    where: { OR: [{ blockerId: meId }, { blockedId: meId }] },
-    select: { blockerId: true, blockedId: true },
-  })
-  const blockedIds = blocks.map((b) => (b.blockerId === meId ? b.blockedId : b.blockerId))
+  const passedIds: string[] = []
+  const likedMap = new Map<string, "LIKE" | "SUPERLIKE">()
+  for (const s of swipes) {
+    if (s.type === "PASS") {
+      passedIds.push(s.swipeeId)
+    } else if (s.type === "LIKE" || s.type === "SUPERLIKE") {
+      likedMap.set(s.swipeeId, s.type)
+    }
+  }
 
-  const excludeIds = [...new Set([...swipedIds, ...blockedIds])]
+  const blockedIds = blocks.map((b) =>
+    b.blockerId === meId ? b.blockedId : b.blockerId
+  )
+  const excludeIds = [...new Set([...passedIds, ...blockedIds])]
 
   const now = new Date()
   const maxBirth = new Date(now.getFullYear() - minAge, now.getMonth(), now.getDate())
@@ -82,6 +95,7 @@ export async function GET(req: Request) {
       const isBoosted = Boolean(
         c.user.boostedUntil && c.user.boostedUntil > now
       )
+      const likedType = likedMap.get(c.userId) ?? null
       return {
         userId: c.userId,
         displayName: c.displayName,
@@ -94,6 +108,8 @@ export async function GET(req: Request) {
         interests: c.interests,
         isVerified: c.isVerified,
         isBoosted,
+        previouslyLiked: Boolean(likedType),
+        likedType,
         photos: c.photos.map((p) => p.url),
         distanceKm,
       }
@@ -105,9 +121,12 @@ export async function GET(req: Request) {
     })
     .sort((a, b) => {
       if (a.isBoosted !== b.isBoosted) return a.isBoosted ? -1 : 1
+      if (a.previouslyLiked !== b.previouslyLiked) {
+        return a.previouslyLiked ? 1 : -1
+      }
       return (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9)
     })
-    .slice(0, 20)
+    .slice(0, 30)
 
   return NextResponse.json({ candidates: results })
 }

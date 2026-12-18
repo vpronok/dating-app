@@ -74,6 +74,14 @@ interface SparkApi {
   @GET("/api/discover")
   suspend fun getDiscover(): Response<DiscoverResponse>
 
+  @GET("/api/discover/video-call")
+  suspend fun getVideoCallUsers(): Response<VideoCallUsersResponse>
+
+  @POST("/api/discover/video-call")
+  suspend fun prepareDirectVideoCall(
+    @Body body: StartDirectVideoCallRequest,
+  ): Response<StartDirectVideoCallResponse>
+
   @GET("/api/discover/history")
   suspend fun getDiscoverHistory(
     @retrofit2.http.Query("filter") filter: String = "all",
@@ -125,6 +133,16 @@ interface SparkApi {
   suspend fun verifyGooglePlayPurchase(
     @Body body: GooglePlayVerifyRequest,
   ): Response<GooglePlayVerifyResponse>
+
+  @POST("/api/payments/checkout")
+  suspend fun startMpesaCheckout(
+    @Body body: MpesaCheckoutRequest,
+  ): Response<MpesaCheckoutResponse>
+
+  @GET("/api/payments/mpesa/status")
+  suspend fun getMpesaStatus(
+    @retrofit2.http.Query("paymentId") paymentId: String,
+  ): Response<MpesaStatusResponse>
 
   // Voice & Video Calls (LiveKit)
   @POST("/api/calls/token")

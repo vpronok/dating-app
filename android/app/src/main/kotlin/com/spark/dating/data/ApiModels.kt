@@ -177,6 +177,13 @@ data class CoinTransactionDto(
 )
 
 @Serializable
+data class PaymentGatewaysDto(
+  val sandboxEnabled: Boolean = false,
+  val mpesaConfigured: Boolean = false,
+  val paystackConfigured: Boolean = false,
+)
+
+@Serializable
 data class WalletDetailResponse(
   val coinBalance: Int = 0,
   val freeMessagesUsed: Int = 0,
@@ -187,6 +194,7 @@ data class WalletDetailResponse(
   val isBoosted: Boolean = false,
   val boostedUntil: String? = null,
   val pricing: PricingDto = PricingDto(),
+  val gateways: PaymentGatewaysDto = PaymentGatewaysDto(),
   val recentTransactions: List<CoinTransactionDto> = emptyList(),
 )
 
@@ -210,8 +218,44 @@ data class CandidateDto(
   val interests: List<String> = emptyList(),
   val isVerified: Boolean = false,
   val isBoosted: Boolean = false,
+  val previouslyLiked: Boolean = false,
+  val likedType: String? = null,
   val photos: List<String> = emptyList(),
   val distanceKm: Int? = null,
+)
+
+@Serializable
+data class VideoCallUserDto(
+  val userId: String,
+  val displayName: String,
+  val age: Int = 18,
+  val city: String? = null,
+  val bio: String? = null,
+  val isVerified: Boolean = false,
+  val isBoosted: Boolean = false,
+  val photo: String? = null,
+  val distanceKm: Int? = null,
+  val isMatched: Boolean = false,
+  val conversationId: String? = null,
+  val lastActiveAt: String = "",
+)
+
+@Serializable
+data class VideoCallUsersResponse(
+  val users: List<VideoCallUserDto> = emptyList(),
+)
+
+@Serializable
+data class StartDirectVideoCallRequest(
+  val targetUserId: String,
+)
+
+@Serializable
+data class StartDirectVideoCallResponse(
+  val ok: Boolean = false,
+  val conversationId: String? = null,
+  val otherUser: MatchOtherUserDto? = null,
+  val error: String? = null,
 )
 
 @Serializable
@@ -399,6 +443,35 @@ data class GooglePlayVerifyResponse(
   val alreadyFulfilled: Boolean = false,
   val coinBalance: Int = 0,
   val premiumUntil: String? = null,
+  val error: String? = null,
+)
+
+// ---- M-Pesa Checkout (Kenya Monthly Premium) ----
+@Serializable
+data class MpesaCheckoutRequest(
+  val kind: String = "PREMIUM_MONTHLY",
+  val method: String = "MPESA_STK",
+  val phoneNumber: String,
+)
+
+@Serializable
+data class MpesaCheckoutPaymentDto(
+  val id: String = "",
+  val status: String = "PENDING",
+)
+
+@Serializable
+data class MpesaCheckoutResponse(
+  val status: String = "PENDING",
+  val message: String? = null,
+  val payment: MpesaCheckoutPaymentDto? = null,
+  val error: String? = null,
+)
+
+@Serializable
+data class MpesaStatusResponse(
+  val status: String = "PENDING",
+  val message: String? = null,
   val error: String? = null,
 )
 

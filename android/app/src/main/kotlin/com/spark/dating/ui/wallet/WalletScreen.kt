@@ -3,6 +3,7 @@ package com.spark.dating.ui.wallet
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.telephony.TelephonyManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
@@ -32,7 +35,9 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shop
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +49,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +83,7 @@ import com.spark.dating.billing.PlayBillingManager
 import com.spark.dating.data.ApiResult
 import com.spark.dating.data.CoinTransactionDto
 import com.spark.dating.data.GooglePlayProductDto
+import com.spark.dating.data.ProfileDto
 import com.spark.dating.data.SparkRepository
 import com.spark.dating.data.WalletDetailResponse
 import com.spark.dating.ui.theme.SparkAmber
@@ -83,6 +92,7 @@ import com.spark.dating.ui.theme.SparkEmerald
 import com.spark.dating.ui.theme.SparkGreen
 import com.spark.dating.ui.theme.SparkPink
 import com.spark.dating.ui.theme.SparkRed
+import com.spark.dating.ui.theme.SparkSky
 import com.spark.dating.ui.theme.SparkSlate100
 import com.spark.dating.ui.theme.SparkSlate200
 import com.spark.dating.ui.theme.SparkSlate500
@@ -90,9 +100,11 @@ import com.spark.dating.ui.theme.SparkSlate900
 import com.spark.dating.ui.theme.SparkSurface
 import com.spark.dating.ui.theme.SparkSurfaceElevated
 import com.spark.dating.ui.theme.SparkViolet
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -101,16 +113,50 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
   else -> null
 }
 
+private val KENYA_CITY_KEYWORDS = listOf(
+  "kenya", "nairobi", "mombasa", "kisumu", "nakuru", "eldoret",
+  "thika", "naivasha", "nyeri", "machakos", "malindi", "nanyuki",
+  "kitale", "kericho", "kakamega", "kiambu", "kajiado", "meru",
+  "embu", "garissa", "kilifi", "lamu", "kisii", "bungoma",
+)
+
+private fun isUserInKenya(context: Context, profile: ProfileDto?): Boolean {
+  val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+  val simIso = runCatching { tm?.simCountryIso }.getOrNull()
+  val netIso = runCatching { tm?.networkCountryIso }.getOrNull()
+  if (simIso.equals("ke", ignoreCase = true) || netIso.equals("ke", ignoreCase = true)) {
+    return true
+  }
+  if (Locale.getDefault().country.equals("KE", ignoreCase = true)) {
+    return true
+  }
+  if (TimeZone.getDefault().id.equals("Africa/Nairobi", ignoreCase = true)) {
+    return true
+  }
+  val lat = profile?.latitude
+  val lng = profile?.longitude
+  if (lat != null && lng != null && lat in -4.75..5.10 && lng in 33.90..41.95) {
+    return true
+  }
+  val cityLower = profile?.city?.lowercase(Locale.US).orEmpty()
+  if (cityLower.isNotBlank() && KENYA_CITY_KEYWORDS.any { cityLower.contains(it) }) {
+    return true
+  }
+  return false
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WalletScreen(
   repository: SparkRepository,
   billingManager: PlayBillingManager,
+  profile: ProfileDto? = null,
   onWalletUpdated: () -> Unit,
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val playDetails by billingManager.productDetails.collectAsState()
+  val isInKenya = remember(profile) { isUserInKenya(context, profile) }
 
   var walletDetail by remember { mutableStateOf<WalletDetailResponse?>(null) }
   var products by remember { mutableStateOf<List<GooglePlayProductDto>>(emptyList()) }
@@ -118,11 +164,13 @@ fun WalletScreen(
   var loading by remember { mutableStateOf(true) }
   var busyProductId by remember { mutableStateOf<String?>(null) }
   var boosting by remember { mutableStateOf(false) }
-  var banner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+  var banner by remember { mutableStateOf<Pair<String, String>?>(null) } // "success"|"info"|"error" to msg
 
   // Pull-up "Buy credit" sheet state
   var showRechargeSheet by remember { mutableStateOf(false) }
   var selectedProductId by remember { mutableStateOf<String?>(null) }
+  var mpesaPhone by remember { mutableStateOf("") }
+  var mpesaPolling by remember { mutableStateOf(false) }
 
   fun loadData() {
     scope.launch {
@@ -131,7 +179,7 @@ fun WalletScreen(
       if (wRes is ApiResult.Success) {
         walletDetail = wRes.data
       } else if (wRes is ApiResult.Error) {
-        banner = false to wRes.message
+        banner = "error" to wRes.message
       }
 
       val pRes = repository.getGooglePlayProducts()
@@ -156,26 +204,26 @@ fun WalletScreen(
     billingManager.events.collect { event ->
       when (event) {
         is BillingEvent.Success -> {
-          banner = true to event.message
+          banner = "success" to event.message
           showRechargeSheet = false
           onWalletUpdated()
           loadData()
         }
         is BillingEvent.Error -> {
-          banner = false to event.message
+          banner = "error" to event.message
         }
       }
     }
   }
 
-  fun handlePurchase(product: GooglePlayProductDto, forceSandbox: Boolean = false) {
+  fun handlePlayPurchase(product: GooglePlayProductDto, forceSandbox: Boolean = false) {
     val activity = context.findActivity()
     val hasPlaySku = playDetails.containsKey(product.productId)
 
     if (!forceSandbox && hasPlaySku && activity != null) {
       val launched = billingManager.launchPurchase(activity, product.productId)
       if (!launched) {
-        banner = false to "Could not open Google Play checkout."
+        banner = "error" to "Could not open Google Play checkout."
       }
       return
     }
@@ -187,7 +235,7 @@ fun WalletScreen(
         val token = "sandbox_${product.productId}_${System.currentTimeMillis()}"
         when (val res = repository.verifyGooglePlayPurchase(product.productId, token)) {
           is ApiResult.Success -> {
-            banner = true to if (product.kind == "PREMIUM_MONTHLY") {
+            banner = "success" to if (product.kind == "PREMIUM_MONTHLY") {
               "Dev Sandbox: Monthly Premium activated!"
             } else {
               "Dev Sandbox: +${product.coins} coins added! Balance: ${res.data.coinBalance}"
@@ -196,12 +244,75 @@ fun WalletScreen(
             onWalletUpdated()
             loadData()
           }
-          is ApiResult.Error -> banner = false to res.message
+          is ApiResult.Error -> banner = "error" to res.message
         }
         busyProductId = null
       }
     } else {
-      banner = false to "Google Play product '${product.productId}' is not active on this device yet. Upload a signed build to Google Play Internal Testing to complete live purchases."
+      banner = "error" to "Google Play product '${product.productId}' is not active on this device yet. Upload a signed build to Google Play Internal Testing to complete live purchases."
+    }
+  }
+
+  fun handleMpesaPremiumCheckout(product: GooglePlayProductDto) {
+    val trimmed = mpesaPhone.trim()
+    if (trimmed.length < 9) {
+      banner = "error" to "Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678)."
+      return
+    }
+    scope.launch {
+      busyProductId = product.productId
+      banner = null
+      when (val res = repository.startMpesaPremiumCheckout(trimmed)) {
+        is ApiResult.Success -> {
+          val data = res.data
+          when (data.status) {
+            "COMPLETED" -> {
+              banner = "success" to (data.message ?: "Monthly Premium is now active for 30 days!")
+              showRechargeSheet = false
+              onWalletUpdated()
+              loadData()
+            }
+            "PENDING" -> {
+              val paymentId = data.payment?.id.orEmpty()
+              banner = "info" to (data.message ?: "Check your phone and enter your M-Pesa PIN to complete Monthly Premium.")
+              if (paymentId.isNotBlank()) {
+                mpesaPolling = true
+                var settled = false
+                for (attempt in 1..20) {
+                  delay(3000L)
+                  when (val st = repository.getMpesaStatus(paymentId)) {
+                    is ApiResult.Success -> {
+                      if (st.data.status == "COMPLETED") {
+                        banner = "success" to (st.data.message ?: "M-Pesa payment confirmed! Monthly Premium is now active.")
+                        showRechargeSheet = false
+                        onWalletUpdated()
+                        loadData()
+                        settled = true
+                        break
+                      } else if (st.data.status == "FAILED") {
+                        banner = "error" to (st.data.message ?: "M-Pesa payment failed or was cancelled.")
+                        settled = true
+                        break
+                      }
+                    }
+                    is ApiResult.Error -> Unit
+                  }
+                }
+                mpesaPolling = false
+                if (!settled) {
+                  banner = "info" to "Still waiting for M-Pesa confirmation. If you entered your PIN, tap Refresh in a moment."
+                  loadData()
+                }
+              }
+            }
+            else -> {
+              banner = "error" to (data.error ?: data.message ?: "M-Pesa checkout could not be started.")
+            }
+          }
+        }
+        is ApiResult.Error -> banner = "error" to res.message
+      }
+      busyProductId = null
     }
   }
 
@@ -212,11 +323,11 @@ fun WalletScreen(
       banner = null
       when (val res = repository.boostProfile()) {
         is ApiResult.Success -> {
-          banner = true to "Profile Boost activated! You're now featured at the top of Discover."
+          banner = "success" to "Profile Boost activated! You're now featured at the top of Discover."
           onWalletUpdated()
           loadData()
         }
-        is ApiResult.Error -> banner = false to res.message
+        is ApiResult.Error -> banner = "error" to res.message
       }
       boosting = false
     }
@@ -230,6 +341,7 @@ fun WalletScreen(
       if (premiumProduct != null) add(premiumProduct)
     }
   }
+  val mpesaAvailable = walletDetail?.gateways?.mpesaConfigured == true
 
   Column(
     modifier = Modifier
@@ -261,16 +373,21 @@ fun WalletScreen(
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       if (banner != null && !showRechargeSheet) {
-        val (ok, msg) = banner!!
+        val (kind, msg) = banner!!
+        val tint = when (kind) {
+          "success" -> SparkGreen
+          "info" -> SparkSky
+          else -> SparkRed
+        }
         item {
           Surface(
             shape = RoundedCornerShape(14.dp),
-            color = if (ok) SparkGreen.copy(alpha = 0.14f) else SparkRed.copy(alpha = 0.14f),
+            color = tint.copy(alpha = 0.14f),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Text(
               msg,
-              color = if (ok) SparkGreen else SparkRed,
+              color = tint,
               fontSize = 13.sp,
               fontWeight = FontWeight.Medium,
               modifier = Modifier.padding(12.dp),
@@ -541,7 +658,7 @@ fun WalletScreen(
     }
   }
 
-  // Pull-Up Full-Screen "Buy credit" Sheet (matching screenshot design)
+  // Pull-Up Full-Screen "Buy credit" Sheet
   if (showRechargeSheet) {
     BuyCreditSheet(
       options = orderedOptions,
@@ -549,12 +666,21 @@ fun WalletScreen(
       usdToKesRate = walletDetail?.pricing?.usdToKesRate ?: 130.0,
       selectedProductId = selectedProductId ?: orderedOptions.firstOrNull()?.productId,
       busyProductId = busyProductId,
+      mpesaPolling = mpesaPolling,
+      canUseMpesaForPremium = isInKenya && mpesaAvailable,
+      mpesaPhone = mpesaPhone,
+      onMpesaPhoneChange = { mpesaPhone = it },
       sandboxEnabled = BuildConfig.DEBUG && sandboxEnabled,
       banner = banner,
       onSelect = { selectedProductId = it },
-      onClose = { showRechargeSheet = false },
-      onProceedPayment = { product, forceSandbox ->
-        handlePurchase(product, forceSandbox)
+      onClose = {
+        if (!mpesaPolling) showRechargeSheet = false
+      },
+      onProceedPlayPayment = { product, forceSandbox ->
+        handlePlayPurchase(product, forceSandbox)
+      },
+      onProceedMpesaPremium = { product ->
+        handleMpesaPremiumCheckout(product)
       },
     )
   }
@@ -567,13 +693,29 @@ private fun BuyCreditSheet(
   usdToKesRate: Double,
   selectedProductId: String?,
   busyProductId: String?,
+  mpesaPolling: Boolean,
+  canUseMpesaForPremium: Boolean,
+  mpesaPhone: String,
+  onMpesaPhoneChange: (String) -> Unit,
   sandboxEnabled: Boolean,
-  banner: Pair<Boolean, String>?,
+  banner: Pair<String, String>?,
   onSelect: (String) -> Unit,
   onClose: () -> Unit,
-  onProceedPayment: (GooglePlayProductDto, Boolean) -> Unit,
+  onProceedPlayPayment: (GooglePlayProductDto, Boolean) -> Unit,
+  onProceedMpesaPremium: (GooglePlayProductDto) -> Unit,
 ) {
   val selectedProduct = options.firstOrNull { it.productId == selectedProductId } ?: options.firstOrNull()
+  val isPremiumSelected = selectedProduct?.kind == "PREMIUM_MONTHLY"
+  val showMpesaOption = isPremiumSelected && canUseMpesaForPremium
+  var selectedGateway by remember { mutableStateOf("GOOGLE_PLAY") }
+
+  // Coin packs always use Google Play Billing; M-Pesa is strictly for Monthly Premium in Kenya
+  LaunchedEffect(showMpesaOption) {
+    if (!showMpesaOption) {
+      selectedGateway = "GOOGLE_PLAY"
+    }
+  }
+
   val kesFmt = remember { NumberFormat.getNumberInstance(Locale.US) }
 
   Dialog(
@@ -588,7 +730,8 @@ private fun BuyCreditSheet(
         .fillMaxSize()
         .background(SparkBg)
         .statusBarsPadding()
-        .navigationBarsPadding(),
+        .navigationBarsPadding()
+        .imePadding(),
     ) {
       // Top Header: "Buy credit" + Close (X)
       Row(
@@ -604,7 +747,7 @@ private fun BuyCreditSheet(
           fontSize = 20.sp,
           fontWeight = FontWeight.Bold,
         )
-        IconButton(onClick = onClose) {
+        IconButton(onClick = onClose, enabled = !mpesaPolling) {
           Icon(
             Icons.Filled.Close,
             contentDescription = "Close",
@@ -677,7 +820,7 @@ private fun BuyCreditSheet(
               ),
               modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onSelect(product.productId) },
+                .clickable(enabled = !mpesaPolling) { onSelect(product.productId) },
             ) {
               Row(
                 modifier = Modifier
@@ -685,7 +828,7 @@ private fun BuyCreditSheet(
                   .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.Top,
               ) {
-                // Circular Radio Indicator (green ring + dot when selected)
+                // Circular Radio Indicator
                 Box(
                   modifier = Modifier
                     .padding(top = 2.dp)
@@ -711,12 +854,32 @@ private fun BuyCreditSheet(
                 Spacer(Modifier.width(14.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = titleText,
-                    color = SparkSlate900,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = titleText,
+                      color = SparkSlate900,
+                      fontSize = 15.5.sp,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    if (isPremium && canUseMpesaForPremium) {
+                      Surface(
+                        shape = RoundedCornerShape(50),
+                        color = SparkEmerald.copy(alpha = 0.16f),
+                      ) {
+                        Text(
+                          text = "M-Pesa / Play",
+                          color = SparkEmerald,
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.Bold,
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                      }
+                    }
+                  }
                   Spacer(Modifier.height(3.dp))
                   Text(
                     text = subtitleText,
@@ -750,18 +913,116 @@ private fun BuyCreditSheet(
           .fillMaxWidth()
           .background(SparkBg)
           .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        // Gateway selector appears ONLY for Monthly Premium when user is in Kenya
+        if (showMpesaOption) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            val isPlay = selectedGateway == "GOOGLE_PLAY"
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (isPlay) SparkEmerald.copy(alpha = 0.15f) else SparkSurface,
+              border = BorderStroke(
+                1.dp,
+                if (isPlay) SparkEmerald else SparkSlate200,
+              ),
+              modifier = Modifier
+                .weight(1f)
+                .clickable(enabled = !mpesaPolling) { selectedGateway = "GOOGLE_PLAY" },
+            ) {
+              Row(
+                modifier = Modifier.padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  Icons.Filled.Shop,
+                  contentDescription = null,
+                  tint = if (isPlay) SparkEmerald else SparkSlate500,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                  "Google Play",
+                  color = if (isPlay) SparkEmerald else SparkSlate900,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+            }
+
+            val isMpesa = selectedGateway == "MPESA"
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (isMpesa) SparkEmerald.copy(alpha = 0.15f) else SparkSurface,
+              border = BorderStroke(
+                1.dp,
+                if (isMpesa) SparkEmerald else SparkSlate200,
+              ),
+              modifier = Modifier
+                .weight(1f)
+                .clickable(enabled = !mpesaPolling) { selectedGateway = "MPESA" },
+            ) {
+              Row(
+                modifier = Modifier.padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  Icons.Filled.PhoneAndroid,
+                  contentDescription = null,
+                  tint = if (isMpesa) SparkEmerald else SparkSlate500,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                  "M-Pesa",
+                  color = if (isMpesa) SparkEmerald else SparkSlate900,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+            }
+          }
+
+          if (selectedGateway == "MPESA") {
+            OutlinedTextField(
+              value = mpesaPhone,
+              onValueChange = onMpesaPhoneChange,
+              enabled = !mpesaPolling && busyProductId == null,
+              singleLine = true,
+              placeholder = { Text("M-Pesa phone (e.g. 0712345678)", fontSize = 14.sp) },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+              shape = RoundedCornerShape(12.dp),
+              colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = SparkEmerald,
+                unfocusedBorderColor = SparkSlate200,
+                focusedContainerColor = SparkSurface,
+                unfocusedContainerColor = SparkSurface,
+              ),
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        }
+
         if (banner != null) {
-          val (ok, msg) = banner
+          val (kind, msg) = banner
+          val tint = when (kind) {
+            "success" -> SparkGreen
+            "info" -> SparkSky
+            else -> SparkRed
+          }
           Surface(
             shape = RoundedCornerShape(10.dp),
-            color = if (ok) SparkGreen.copy(alpha = 0.14f) else SparkRed.copy(alpha = 0.14f),
+            color = tint.copy(alpha = 0.14f),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Text(
               text = msg,
-              color = if (ok) SparkGreen else SparkRed,
+              color = tint,
               fontSize = 12.sp,
               fontWeight = FontWeight.Medium,
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -769,10 +1030,21 @@ private fun BuyCreditSheet(
           }
         }
 
-        val isBusy = busyProductId != null
+        val isBusy = busyProductId != null || mpesaPolling
+        val useMpesaNow = showMpesaOption && selectedGateway == "MPESA"
+        val selectedEstKes = selectedProduct?.let {
+          (it.amountUsd * usdToKesRate).roundToInt().coerceAtLeast(1)
+        } ?: 0
+
         Button(
           onClick = {
-            selectedProduct?.let { onProceedPayment(it, false) }
+            selectedProduct?.let { prod ->
+              if (useMpesaNow) {
+                onProceedMpesaPremium(prod)
+              } else {
+                onProceedPlayPayment(prod, false)
+              }
+            }
           },
           enabled = selectedProduct != null && !isBusy,
           colors = ButtonDefaults.buttonColors(
@@ -790,18 +1062,30 @@ private fun BuyCreditSheet(
               strokeWidth = 2.dp,
               modifier = Modifier.size(20.dp),
             )
+            if (mpesaPolling) {
+              Spacer(Modifier.width(10.dp))
+              Text(
+                text = "Waiting for M-Pesa PIN…",
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
           } else {
             Text(
-              text = "Go to Google payment",
+              text = if (useMpesaNow) {
+                "Pay with M-Pesa · Ksh ${kesFmt.format(selectedEstKes)}"
+              } else {
+                "Go to Google payment"
+              },
               fontSize = 15.5.sp,
               fontWeight = FontWeight.Bold,
             )
           }
         }
 
-        if (sandboxEnabled && selectedProduct != null) {
+        if (sandboxEnabled && !useMpesaNow && selectedProduct != null) {
           TextButton(
-            onClick = { onProceedPayment(selectedProduct, true) },
+            onClick = { onProceedPlayPayment(selectedProduct, true) },
             enabled = !isBusy,
             modifier = Modifier.fillMaxWidth(),
           ) {
