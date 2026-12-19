@@ -24,10 +24,13 @@ export async function GET(req: Request) {
   const viewerHasPaidAccess = meUser ? hasPaidContactAccess(meUser) : false
 
   const pref = await prisma.preference.findUnique({ where: { userId: meId } })
+  const hasSavedPref = Boolean(pref)
   const minAge = pref?.minAge ?? 18
   const maxAge = pref?.maxAge ?? 99
   const maxDistanceKm = pref?.maxDistanceKm ?? 50
-  const seekingGenders = pref?.seekingGenders ?? []
+  const seekingGendersLower = (pref?.seekingGenders ?? [])
+    .map((g) => g.trim().toLowerCase())
+    .filter(Boolean)
 
   // Keep all previously liked and passed profiles visible with status badges;
   // only exclude blocked users and self.
@@ -77,8 +80,7 @@ export async function GET(req: Request) {
     where: {
       userId: { not: meId, notIn: blockedIds },
       user: { isActive: true },
-      birthDate: { lte: maxBirth, gte: minBirth },
-      ...(seekingGenders.length > 0 ? { gender: { in: seekingGenders } } : {}),
+      ...(hasSavedPref ? { birthDate: { lte: maxBirth, gte: minBirth } } : {}),
     },
     include: {
       user: { select: { boostedUntil: true } },
@@ -87,10 +89,14 @@ export async function GET(req: Request) {
         orderBy: [{ isPrimary: "desc" }, { order: "asc" }],
       },
     },
-    take: 200,
+    take: 250,
   })
 
   const results = candidates
+    .filter((c) => {
+      if (seekingGendersLower.length === 0) return true
+      return seekingGendersLower.includes(c.gender.trim().toLowerCase())
+    })
     .map((c) => {
       let distanceKm: number | null = null
       if (
@@ -138,8 +144,11 @@ export async function GET(req: Request) {
       }
     })
     .filter((c) => {
+      // Only enforce max distance when the user has explicitly saved preferences
+      // AND both users have GPS coordinates (never hide profiles that haven't set GPS).
+      if (!hasSavedPref) return true
       if (me.latitude == null || me.longitude == null) return true
-      if (c.distanceKm == null) return false
+      if (c.distanceKm == null) return true
       return c.distanceKm <= maxDistanceKm
     })
     .sort((a, b) => {
@@ -150,7 +159,7 @@ export async function GET(req: Request) {
       if (rDiff !== 0) return rDiff
       return (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9)
     })
-    .slice(0, 60)
+    .slice(0, 100)
 
   return NextResponse.json({ candidates: results })
 }

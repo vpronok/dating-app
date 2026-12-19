@@ -4,7 +4,6 @@ import { useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
   BadgeCheck,
-  Camera,
   Clock,
   Mail,
   MapPin,
@@ -115,7 +114,6 @@ function getInitials(name: string) {
 
 export default function ProfileForm({
   initialProfile,
-  initialVerification = null,
   accountEmail = "",
   initialPendingEmail = null,
 }: {
@@ -126,15 +124,10 @@ export default function ProfileForm({
 }) {
   const router = useRouter()
   const fileRef = useRef<HTMLInputElement>(null)
-  const selfieRef = useRef<HTMLInputElement>(null)
 
   const initialDob = parseInitialDob(initialProfile?.birthDate)
   const [hasProfile, setHasProfile] = useState(Boolean(initialProfile))
   const [isVerified] = useState(Boolean(initialProfile?.isVerified))
-  const [verification, setVerification] = useState<VerificationInfo>(
-    initialVerification
-  )
-  const [verifying, setVerifying] = useState(false)
   const [displayName, setDisplayName] = useState(initialProfile?.displayName ?? "")
   const [bio, setBio] = useState(initialProfile?.bio ?? "")
   const [dobYear, setDobYear] = useState(initialDob.year)
@@ -147,6 +140,7 @@ export default function ProfileForm({
   const [country, setCountry] = useState(initialProfile?.country ?? "")
   const [phoneNumber, setPhoneNumber] = useState(initialProfile?.phoneNumber ?? "")
   const [pendingEmail, setPendingEmail] = useState<string | null>(initialPendingEmail)
+  const [showEmailForm, setShowEmailForm] = useState(false)
   const [newEmailInput, setNewEmailInput] = useState("")
   const [emailPassword, setEmailPassword] = useState("")
   const [emailBusy, setEmailBusy] = useState(false)
@@ -316,6 +310,7 @@ export default function ProfileForm({
         setPendingEmail(data.pendingEmail ?? newEmailInput.trim())
         setNewEmailInput("")
         setEmailPassword("")
+        setShowEmailForm(false)
         setEmailMsg({
           type: "success",
           text:
@@ -436,57 +431,6 @@ export default function ProfileForm({
       }
     } finally {
       setPhotoBusyId(null)
-    }
-  }
-
-  async function submitSelfie(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setFeedback(null)
-
-    if (!hasProfile) {
-      setFeedback({
-        type: "error",
-        text: "Save your profile details first before verifying.",
-      })
-      if (e.target) e.target.value = ""
-      return
-    }
-
-    setVerifying(true)
-    try {
-      const fd = new FormData()
-      fd.append("file", file)
-      const res = await fetch("/api/profile/verify", {
-        method: "POST",
-        body: fd,
-      })
-      const data = await res.json()
-      if (res.ok && data.request) {
-        setVerification({
-          id: data.request.id,
-          status: data.request.status,
-          selfieUrl: data.request.selfieUrl,
-        })
-        setFeedback({
-          type: "success",
-          text: "Verification selfie submitted! An admin will review it shortly.",
-        })
-        router.refresh()
-      } else {
-        setFeedback({
-          type: "error",
-          text: data.error ?? "Could not submit verification selfie.",
-        })
-      }
-    } catch {
-      setFeedback({
-        type: "error",
-        text: "Network error while uploading verification selfie.",
-      })
-    } finally {
-      setVerifying(false)
-      if (e.target) e.target.value = ""
     }
   }
 
@@ -680,76 +624,6 @@ export default function ProfileForm({
             <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
               Save your profile details on the right first, then upload your photos.
             </p>
-          )}
-        </div>
-
-        {/* Profile Selfie Verification Card */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs sm:p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                <span>Profile Verification</span>
-                {isVerified && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-700 ring-1 ring-sky-200">
-                    <BadgeCheck className="h-3.5 w-3.5 fill-sky-500 text-white" />
-                    Verified
-                  </span>
-                )}
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {isVerified
-                  ? "Your profile has a verified badge visible on Discover, Matches, and Chat."
-                  : verification?.status === "PENDING"
-                    ? "Your verification selfie is under review by an admin."
-                    : "Upload a quick selfie to earn a verified checkmark badge on your profile."}
-              </p>
-            </div>
-          </div>
-
-          {!isVerified && verification?.status === "PENDING" && (
-            <div className="mt-3 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-2.5">
-              <img
-                src={verification.selfieUrl}
-                alt="Submitted verification selfie"
-                className="h-12 w-12 rounded-lg object-cover ring-1 ring-amber-200"
-              />
-              <div className="text-xs text-amber-900">
-                <div className="font-semibold">Pending admin review</div>
-                <div className="text-amber-700">
-                  We&apos;ll compare this with your profile photo shortly.
-                </div>
-              </div>
-            </div>
-          )}
-
-          {!isVerified && verification?.status !== "PENDING" && (
-            <div className="mt-3">
-              {verification?.status === "REJECTED" && (
-                <p className="mb-2.5 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
-                  Previous verification selfie was rejected. Try uploading a clear,
-                  well-lit photo of your face.
-                </p>
-              )}
-              <input
-                ref={selfieRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                capture="user"
-                onChange={submitSelfie}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={verifying || !hasProfile}
-                onClick={() => selfieRef.current?.click()}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 py-2.5 text-xs font-semibold text-sky-700 transition hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Camera className="h-4 w-4" />
-                <span>
-                  {verifying ? "Uploading selfie…" : "Submit verification selfie"}
-                </span>
-              </button>
-            </div>
           )}
         </div>
       </section>
@@ -1049,26 +923,29 @@ export default function ProfileForm({
           </button>
         </form>
 
-        {/* Account Email Card (Pending Until Verified) */}
-        <form
-          onSubmit={requestEmailChange}
-          className="mt-6 space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                <Mail className="h-4 w-4 text-pink-500" />
-                <span>Account Email</span>
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Current verified email:{" "}
-                <strong className="text-slate-800">{accountEmail || "—"}</strong>
-              </p>
-            </div>
+        {/* Subtle Collapsible Account Email Update */}
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <Mail className="h-3.5 w-3.5 text-slate-400" />
+              <span>
+                Email: <strong className="font-medium text-slate-700">{accountEmail || "—"}</strong>
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowEmailForm((v) => !v)
+                setEmailMsg(null)
+              }}
+              className="font-semibold text-pink-600 transition hover:text-pink-700 hover:underline"
+            >
+              {showEmailForm ? "Hide" : "Want to update your email?"}
+            </button>
           </div>
 
           {pendingEmail && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800">
               <span className="inline-flex items-center gap-1.5 font-medium">
                 <Clock className="h-3.5 w-3.5 shrink-0" />
                 Pending verification: <strong>{pendingEmail}</strong> (check your inbox)
@@ -1086,7 +963,7 @@ export default function ProfileForm({
 
           {emailMsg && (
             <div
-              className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+              className={`mt-2.5 rounded-xl border px-3.5 py-2 text-xs font-medium ${
                 emailMsg.type === "success"
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : "border-rose-200 bg-rose-50 text-rose-700"
@@ -1096,51 +973,70 @@ export default function ProfileForm({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="newEmail"
-                className="mb-1 block text-xs font-medium text-slate-700"
-              >
-                New email address
-              </label>
-              <input
-                id="newEmail"
-                type="email"
-                value={newEmailInput}
-                onChange={(e) => setNewEmailInput(e.target.value)}
-                placeholder="you@newdomain.com"
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-pink-500"
-                required
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="emailPassword"
-                className="mb-1 block text-xs font-medium text-slate-700"
-              >
-                Current password
-              </label>
-              <input
-                id="emailPassword"
-                type="password"
-                value={emailPassword}
-                onChange={(e) => setEmailPassword(e.target.value)}
-                placeholder="Confirm your password"
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-pink-500"
-                required
-              />
-            </div>
-          </div>
+          {showEmailForm && (
+            <form
+              onSubmit={requestEmailChange}
+              className="mt-3 space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="newEmail"
+                    className="mb-1 block text-xs font-medium text-slate-700"
+                  >
+                    New email address
+                  </label>
+                  <input
+                    id="newEmail"
+                    type="email"
+                    value={newEmailInput}
+                    onChange={(e) => setNewEmailInput(e.target.value)}
+                    placeholder="you@newdomain.com"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-pink-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="emailPassword"
+                    className="mb-1 block text-xs font-medium text-slate-700"
+                  >
+                    Current password
+                  </label>
+                  <input
+                    id="emailPassword"
+                    type="password"
+                    value={emailPassword}
+                    onChange={(e) => setEmailPassword(e.target.value)}
+                    placeholder="Confirm your password"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-pink-500"
+                    required
+                  />
+                </div>
+              </div>
 
-          <button
-            type="submit"
-            disabled={emailBusy}
-            className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
-          >
-            {emailBusy ? "Sending verification…" : "Update Email (Verification Required)"}
-          </button>
-        </form>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={emailBusy}
+                  className="inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {emailBusy ? "Sending verification…" : "Send verification link"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowEmailForm(false)
+                    setEmailMsg(null)
+                  }}
+                  className="rounded-xl px-3 py-2 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </section>
     </div>
   )
