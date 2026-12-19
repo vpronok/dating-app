@@ -3,6 +3,7 @@ import { z } from "zod"
 import { getAuthUser } from "@/lib/mobile-auth"
 import { prisma } from "@/lib/prisma"
 import { containsContactInfo, hasPaidContactAccess } from "@/lib/contact-filter"
+import { normalizePhoneKey } from "@/lib/phone-auth"
 
 const profileSchema = z.object({
   displayName: z.string().trim().min(1, "Display name is required").max(50),
@@ -83,6 +84,23 @@ export async function PUT(req: Request) {
       { error: "Enter a valid phone number (e.g. +254712345678 or 0712345678)" },
       { status: 400 }
     )
+  }
+
+  if (normalizedPhone) {
+    const myPhoneKey = normalizePhoneKey(normalizedPhone)
+    const otherPhones = await prisma.profile.findMany({
+      where: { userId: { not: authUser.id }, phoneNumber: { not: null } },
+      select: { phoneNumber: true },
+    })
+    const duplicate = otherPhones.some(
+      (p) => p.phoneNumber && normalizePhoneKey(p.phoneNumber) === myPhoneKey
+    )
+    if (duplicate) {
+      return NextResponse.json(
+        { error: "This phone number is already linked to another account." },
+        { status: 409 }
+      )
+    }
   }
 
   const profile = await prisma.profile.upsert({

@@ -76,21 +76,29 @@ export async function GET(req: Request) {
   const maxBirth = new Date(now.getFullYear() - minAge, now.getMonth(), now.getDate())
   const minBirth = new Date(now.getFullYear() - maxAge - 1, now.getMonth(), now.getDate())
 
-  const candidates = await prisma.profile.findMany({
-    where: {
-      userId: { not: meId, notIn: blockedIds },
-      user: { isActive: true },
-      ...(hasSavedPref ? { birthDate: { lte: maxBirth, gte: minBirth } } : {}),
-    },
-    include: {
-      user: { select: { boostedUntil: true } },
-      photos: {
-        where: { status: { not: "REJECTED" } },
-        orderBy: [{ isPrimary: "desc" }, { order: "asc" }],
+  const [candidates, totalCount] = await Promise.all([
+    prisma.profile.findMany({
+      where: {
+        userId: { not: meId, notIn: blockedIds },
+        user: { isActive: true },
+        ...(hasSavedPref ? { birthDate: { lte: maxBirth, gte: minBirth } } : {}),
       },
-    },
-    take: 250,
-  })
+      include: {
+        user: { select: { boostedUntil: true, lastActiveAt: true } },
+        photos: {
+          where: { status: { not: "REJECTED" } },
+          orderBy: [{ isPrimary: "desc" }, { order: "asc" }],
+        },
+      },
+      take: 250,
+    }),
+    prisma.profile.count({
+      where: {
+        userId: { not: meId, notIn: blockedIds },
+        user: { isActive: true },
+      },
+    }),
+  ])
 
   const results = candidates
     .filter((c) => {
@@ -139,6 +147,7 @@ export async function GET(req: Request) {
         likedType,
         isMatched,
         conversationId,
+        lastActiveAt: c.user.lastActiveAt.toISOString(),
         photos: c.photos.map((p) => p.url),
         distanceKm,
       }
@@ -161,5 +170,5 @@ export async function GET(req: Request) {
     })
     .slice(0, 100)
 
-  return NextResponse.json({ candidates: results })
+  return NextResponse.json({ candidates: results, totalCount })
 }

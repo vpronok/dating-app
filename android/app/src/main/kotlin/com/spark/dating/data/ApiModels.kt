@@ -263,6 +263,7 @@ data class CandidateDto(
   val likedType: String? = null,
   val isMatched: Boolean = false,
   val conversationId: String? = null,
+  val lastActiveAt: String? = null,
   val photos: List<String> = emptyList(),
   val distanceKm: Int? = null,
 )
@@ -304,6 +305,7 @@ data class StartDirectVideoCallResponse(
 @Serializable
 data class DiscoverResponse(
   val candidates: List<CandidateDto> = emptyList(),
+  val totalCount: Int? = null,
 )
 
 @Serializable

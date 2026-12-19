@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -71,6 +72,7 @@ import com.spark.dating.ui.theme.SparkPink
 import com.spark.dating.ui.theme.SparkPinkSoft
 import com.spark.dating.ui.theme.SparkRed
 import com.spark.dating.ui.theme.SparkRose
+import com.spark.dating.ui.theme.SparkSlate100
 import com.spark.dating.ui.theme.SparkSlate200
 import com.spark.dating.ui.theme.SparkSlate500
 import com.spark.dating.ui.theme.SparkSlate900
@@ -89,6 +91,7 @@ fun AuthScreen(
   val uriHandler = LocalUriHandler.current
 
   var isSignUp by remember { mutableStateOf(false) }
+  var usePhoneLogin by remember { mutableStateOf(false) }
   var email by remember { mutableStateOf(initialEmail.orEmpty()) }
   var password by remember { mutableStateOf("") }
   var showPassword by remember { mutableStateOf(false) }
@@ -121,9 +124,14 @@ fun AuthScreen(
 
   fun submit() {
     if (loading) return
-    val e = email.trim().lowercase()
-    if (e.isBlank() || password.length < 8) {
-      error = "Enter a valid email and a password of at least 8 characters."
+    val rawInput = email.trim()
+    val identifier = if (!isSignUp && usePhoneLogin) rawInput else rawInput.lowercase()
+    if (identifier.isBlank() || password.length < 8) {
+      error = if (!isSignUp && usePhoneLogin) {
+        "Enter your phone number and a password of at least 8 characters."
+      } else {
+        "Enter a valid email and a password of at least 8 characters."
+      }
       needsVerification = false
       return
     }
@@ -134,9 +142,9 @@ fun AuthScreen(
     loading = true
     scope.launch {
       val result = if (isSignUp) {
-        repository.register(e, password)
+        repository.register(identifier, password)
       } else {
-        repository.login(e, password)
+        repository.login(identifier, password)
       }
       loading = false
       when (result) {
@@ -144,7 +152,7 @@ fun AuthScreen(
         is ApiResult.Error -> {
           if (result.errorCode == "EMAIL_NOT_VERIFIED") {
             if (isSignUp) {
-              pendingVerificationEmail = e
+              pendingVerificationEmail = identifier
             } else {
               needsVerification = true
               error = result.message
@@ -313,11 +321,61 @@ fun AuthScreen(
               text = if (isSignUp) {
                 "Meet someone worth talking to on SparkLovo"
               } else {
-                "Sign in to continue to SparkLovo"
+                "Sign in with your email or phone number"
               },
               style = MaterialTheme.typography.bodyMedium.copy(color = SparkSlate500),
               textAlign = TextAlign.Center,
             )
+
+            if (!isSignUp) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(SparkSlate100)
+                  .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                listOf(false to "Email", true to "Phone").forEach { (isPhone, label) ->
+                  val selected = usePhoneLogin == isPhone
+                  Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (selected) SparkSurface else Color.Transparent,
+                    shadowElevation = if (selected) 1.dp else 0.dp,
+                    modifier = Modifier
+                      .weight(1f)
+                      .clickable {
+                        if (usePhoneLogin != isPhone) {
+                          usePhoneLogin = isPhone
+                          email = ""
+                          error = null
+                          needsVerification = false
+                        }
+                      },
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(vertical = 8.dp),
+                      horizontalArrangement = Arrangement.Center,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Icon(
+                        imageVector = if (isPhone) Icons.Filled.Phone else Icons.Filled.Email,
+                        contentDescription = null,
+                        tint = if (selected) SparkPink else SparkSlate500,
+                        modifier = Modifier.size(15.dp),
+                      )
+                      Spacer(Modifier.width(5.dp))
+                      Text(
+                        text = label,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) SparkPink else SparkSlate500,
+                      )
+                    }
+                  }
+                }
+              }
+            }
 
             if (verificationNotice != null) {
               val (ok, noticeMsg) = verificationNotice
@@ -410,9 +468,18 @@ fun AuthScreen(
             OutlinedTextField(
               value = email,
               onValueChange = { email = it },
-              label = { Text("Email") },
+              label = {
+                Text(
+                  if (!isSignUp && usePhoneLogin) "Phone number" else "Email"
+                )
+              },
+              placeholder = if (!isSignUp && usePhoneLogin) {
+                { Text("e.g. 0712345678 or +254712345678") }
+              } else null,
               singleLine = true,
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+              keyboardOptions = KeyboardOptions(
+                keyboardType = if (!isSignUp && usePhoneLogin) KeyboardType.Phone else KeyboardType.Email
+              ),
               shape = RoundedCornerShape(14.dp),
               modifier = Modifier.fillMaxWidth(),
             )
@@ -488,6 +555,7 @@ fun AuthScreen(
             TextButton(
               onClick = {
                 isSignUp = !isSignUp
+                if (isSignUp) usePhoneLogin = false
                 error = null
                 needsVerification = false
                 resendNote = null

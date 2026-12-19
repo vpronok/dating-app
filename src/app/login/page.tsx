@@ -4,11 +4,12 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { signIn } from "next-auth/react"
-import { Eye, EyeOff, Heart, Mail } from "lucide-react"
+import { Eye, EyeOff, Heart, Mail, Phone } from "lucide-react"
 
 export default function LoginPage() {
   const router = useRouter()
-  const [email, setEmail] = useState("")
+  const [loginMethod, setLoginMethod] = useState<"email" | "phone">("email")
+  const [identifier, setIdentifier] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState("")
@@ -25,7 +26,7 @@ export default function LoginPage() {
     setLoading(true)
 
     const result = await signIn("credentials", {
-      email: email.trim(),
+      email: identifier.trim(),
       password,
       redirect: false,
     })
@@ -39,7 +40,11 @@ export default function LoginPage() {
           "Please verify your email address before logging in. Check your inbox for the SparkLovo confirmation link."
         )
       } else {
-        setError("Invalid email or password")
+        setError(
+          loginMethod === "phone"
+            ? "Invalid phone number or password. Make sure you've saved your phone number in your profile."
+            : "Invalid email or password"
+        )
       }
       return
     }
@@ -49,8 +54,8 @@ export default function LoginPage() {
   }
 
   async function handleResendVerification() {
-    const trimmed = email.trim().toLowerCase()
-    if (!trimmed || resending) return
+    const trimmed = identifier.trim().toLowerCase()
+    if (!trimmed || !trimmed.includes("@") || resending) return
     setResending(true)
     setResendNote("")
     try {
@@ -86,8 +91,46 @@ export default function LoginPage() {
             Welcome back
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Sign in to continue to SparkLovo
+            Sign in with your email or phone number
           </p>
+        </div>
+
+        {/* Email / Phone Switcher */}
+        <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setLoginMethod("email")
+              setIdentifier("")
+              setError("")
+              setNeedsVerification(false)
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+              loginMethod === "email"
+                ? "bg-white text-pink-600 shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Mail className="h-3.5 w-3.5" />
+            <span>Email</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLoginMethod("phone")
+              setIdentifier("")
+              setError("")
+              setNeedsVerification(false)
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+              loginMethod === "phone"
+                ? "bg-white text-pink-600 shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Phone className="h-3.5 w-3.5" />
+            <span>Phone Number</span>
+          </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -100,7 +143,7 @@ export default function LoginPage() {
               }`}
             >
               <p>{error}</p>
-              {needsVerification && (
+              {needsVerification && identifier.includes("@") && (
                 <div className="mt-2.5 space-y-2">
                   <button
                     type="button"
@@ -123,18 +166,22 @@ export default function LoginPage() {
 
           <div>
             <label
-              htmlFor="email"
+              htmlFor="identifier"
               className="mb-1.5 block text-sm font-medium text-slate-700"
             >
-              Email
+              {loginMethod === "phone" ? "Phone number" : "Email"}
             </label>
             <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              id="identifier"
+              type={loginMethod === "phone" ? "tel" : "email"}
+              autoComplete={loginMethod === "phone" ? "tel" : "email"}
+              placeholder={
+                loginMethod === "phone"
+                  ? "e.g. +254712345678 or 0712345678"
+                  : "you@example.com"
+              }
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
               required
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-pink-500 focus:ring-2 focus:ring-pink-200"
             />

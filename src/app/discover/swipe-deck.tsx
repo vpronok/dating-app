@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -10,15 +10,19 @@ import {
   ChevronRight,
   Coins,
   Compass,
+  Eye,
   MapPin,
   MessageCircle,
   RefreshCw,
+  Search,
   Send,
   SlidersHorizontal,
   Sparkles,
   Star,
   ThumbsUp,
+  Users,
   Video,
+  X,
   Zap,
 } from "lucide-react"
 import { useSocket } from "@/components/socket-provider"
@@ -53,6 +57,7 @@ type Candidate = {
   likedType?: "LIKE" | "SUPERLIKE" | null
   isMatched?: boolean
   conversationId?: string | null
+  lastActiveAt?: string | null
   photos: string[]
   distanceKm: number | null
 }
@@ -83,6 +88,19 @@ function getInitials(name: string) {
   )
 }
 
+function formatLastActive(iso?: string | null): string {
+  if (!iso) return "Active recently"
+  const diffMs = Date.now() - new Date(iso).getTime()
+  if (Number.isNaN(diffMs) || diffMs < 60_000) return "Just now"
+  const mins = Math.floor(diffMs / 60_000)
+  if (mins < 60) return `${mins}m ago`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days}d ago`
+  return `${Math.floor(days / 30)}mo ago`
+}
+
 export default function SwipeDeck({
   initialWallet,
 }: {
@@ -92,10 +110,14 @@ export default function SwipeDeck({
   const { onlineUsers, queryPresence } = useSocket()
   const { startCall, inCall } = useCall()
   const [view, setView] = useState<"feed" | "video">("feed")
+  const [searchQuery, setSearchQuery] = useState("")
   const [videoUsers, setVideoUsers] = useState<VideoCallUser[]>([])
   const [videoLoading, setVideoLoading] = useState(false)
   const [callingUserId, setCallingUserId] = useState<string | null>(null)
   const [videoError, setVideoError] = useState<string | null>(null)
+
+  const [viewProfileId, setViewProfileId] = useState<string | null>(null)
+  const [viewPhotoIdx, setViewPhotoIdx] = useState(0)
 
   const [msgTarget, setMsgTarget] = useState<{
     userId: string
@@ -109,7 +131,7 @@ export default function SwipeDeck({
   const [boostBusy, setBoostBusy] = useState(false)
   const [coinPrompt, setCoinPrompt] = useState<string | null>(null)
   const [candidates, setCandidates] = useState<Candidate[]>([])
-  const [photoIndexByUser, setPhotoIndexByUser] = useState<Record<string, number>>({})
+  const [totalCount, setTotalCount] = useState<number>(0)
   const [busyUserId, setBusyUserId] = useState<string | null>(null)
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -132,6 +154,9 @@ export default function SwipeDeck({
       if (res.ok) {
         const list: Candidate[] = data.candidates ?? []
         setCandidates(list)
+        setTotalCount(
+          typeof data.totalCount === "number" ? data.totalCount : list.length
+        )
         if (list.length > 0) {
           queryPresence(list.map((c) => c.userId))
         }
@@ -176,6 +201,21 @@ export default function SwipeDeck({
       loadVideoUsers()
     }
   }, [view, loadVideoUsers])
+
+  const filteredCandidates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return candidates
+    return candidates.filter(
+      (c) =>
+        c.displayName.toLowerCase().includes(q) ||
+        (c.city && c.city.toLowerCase().includes(q))
+    )
+  }, [candidates, searchQuery])
+
+  const viewingCandidate = useMemo(
+    () => candidates.find((c) => c.userId === viewProfileId) ?? null,
+    [candidates, viewProfileId]
+  )
 
   async function startVideoCallWithUser(user: VideoCallUser) {
     if (callingUserId || inCall) return
@@ -293,7 +333,6 @@ export default function SwipeDeck({
         setWallet((w) => ({ ...w, coinBalance: data.coinBalance }))
       }
 
-      // Keep the profile right in the feed and update its status badge in place
       setCandidates((prev) =>
         prev.map((c) =>
           c.userId === target.userId
@@ -360,17 +399,8 @@ export default function SwipeDeck({
     }
   }
 
-  function stepPhoto(userId: string, total: number, delta: number) {
-    if (total <= 1) return
-    setPhotoIndexByUser((prev) => {
-      const cur = prev[userId] ?? 0
-      const next = (cur + delta + total) % total
-      return { ...prev, [userId]: next }
-    })
-  }
-
   const viewSwitcher = (
-    <div className="mb-4 grid w-full grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1">
+    <div className="mb-3.5 grid w-full max-w-md grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1">
       <button
         type="button"
         onClick={() => setView("feed")}
@@ -397,6 +427,192 @@ export default function SwipeDeck({
       </button>
     </div>
   )
+
+  const profileDetailModal = viewingCandidate && (() => {
+    const c = viewingCandidate
+    const isOnline = Boolean(onlineUsers[c.userId])
+    const isBusy = busyUserId === c.userId
+    const swipeStatus = c.mySwipeType ?? c.likedType ?? null
+    const hasInteracted = swipeStatus !== null
+    const activePhoto = c.photos[viewPhotoIdx] ?? c.photos[0] ?? null
+
+    return (
+      <div
+        onClick={() => setViewProfileId(null)}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs sm:p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-200/80 bg-white shadow-2xl"
+        >
+          <div className="relative h-[380px] w-full bg-slate-900">
+            {activePhoto ? (
+              <img
+                src={activePhoto}
+                alt={c.displayName}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-pink-400 via-rose-400 to-amber-300 text-6xl font-bold text-white">
+                {getInitials(c.displayName)}
+              </div>
+            )}
+
+            <button
+              type="button"
+              aria-label="Close profile"
+              onClick={() => setViewProfileId(null)}
+              className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs transition hover:bg-black/75"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            {c.photos.length > 1 && (
+              <>
+                <div className="absolute inset-x-3 top-3 mr-11 flex gap-1.5">
+                  {c.photos.map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`h-1 flex-1 rounded-full ${
+                        idx === viewPhotoIdx ? "bg-white" : "bg-white/40"
+                      }`}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Previous photo"
+                  onClick={() =>
+                    setViewPhotoIdx((p) => (p > 0 ? p - 1 : c.photos.length - 1))
+                  }
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 rounded-full bg-black/40 p-1.5 text-white hover:bg-black/60"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next photo"
+                  onClick={() =>
+                    setViewPhotoIdx((p) => (p + 1) % c.photos.length)
+                  }
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full bg-black/40 p-1.5 text-white hover:bg-black/60"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </>
+            )}
+
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-5 pb-4 pt-14 text-white">
+              <div className="flex items-center gap-1.5">
+                <h2 className="truncate text-2xl font-extrabold">
+                  {c.displayName}, {c.age}
+                </h2>
+                {c.isVerified && (
+                  <BadgeCheck className="h-5 w-5 shrink-0 text-sky-400" />
+                )}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-white/90">
+                {(c.city || c.distanceKm != null) && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5" />
+                    {[
+                      c.city,
+                      c.distanceKm != null ? `${c.distanceKm} km away` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      isOnline ? "bg-emerald-400" : "bg-slate-400"
+                    }`}
+                  />
+                  {isOnline ? "Online" : formatLastActive(c.lastActiveAt)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4 p-5">
+            {c.bio && (
+              <p className="text-sm leading-relaxed text-slate-600">{c.bio}</p>
+            )}
+
+            {c.interests.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {c.interests.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => handleLikeAction(c, "LIKE")}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 px-4 py-3 text-sm font-bold text-white shadow-xs transition hover:from-pink-600 hover:to-rose-600 disabled:opacity-50"
+              >
+                <ThumbsUp className="h-4 w-4" />
+                <span>
+                  {isBusy
+                    ? "Sending…"
+                    : hasInteracted
+                      ? "Like Again"
+                      : "Like"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => handleLikeAction(c, "SUPERLIKE")}
+                title={`Super Like (${wallet.superLikeCoinCost} coins)`}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-xs font-bold text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+              >
+                <Star className="h-4 w-4" />
+                <span>{wallet.superLikeCoinCost}</span>
+              </button>
+
+              {c.isMatched && c.conversationId ? (
+                <Link
+                  href={`/chat/${c.conversationId}`}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Chat</span>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewProfileId(null)
+                    setMsgDraft("")
+                    setMsgError("")
+                    setMsgTarget({
+                      userId: c.userId,
+                      displayName: c.displayName,
+                    })
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-3 text-xs font-bold text-violet-700 hover:bg-violet-100"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Message</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  })()
 
   const messageModal = msgTarget && (
     <div
@@ -539,14 +755,14 @@ export default function SwipeDeck({
     })
 
     return (
-      <div className="w-full max-w-md">
+      <div className="flex w-full max-w-md flex-col items-center">
         {viewSwitcher}
         {videoError && (
-          <div className="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+          <div className="mb-3 w-full rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
             {videoError}
           </div>
         )}
-        <div className="mb-3 flex items-center justify-between px-1">
+        <div className="mb-3 flex w-full items-center justify-between px-1">
           <p className="text-xs font-semibold text-slate-500">
             Tap Video Call to start a live face-to-face call
           </p>
@@ -561,11 +777,11 @@ export default function SwipeDeck({
         </div>
 
         {videoLoading ? (
-          <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center text-sm text-slate-500">
+          <div className="w-full rounded-3xl border border-slate-200/80 bg-white p-8 text-center text-sm text-slate-500">
             Loading people available to video call…
           </div>
         ) : sortedVideoUsers.length === 0 ? (
-          <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
+          <div className="w-full rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-pink-50 text-pink-500">
               <Video className="h-6 w-6" />
             </div>
@@ -577,7 +793,7 @@ export default function SwipeDeck({
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="w-full space-y-3">
             {sortedVideoUsers.map((user) => {
               const isOnline = Boolean(onlineUsers[user.userId])
               const isCalling = callingUserId === user.userId
@@ -661,331 +877,278 @@ export default function SwipeDeck({
   }
 
   return (
-    <div className="w-full max-w-md">
-      {viewSwitcher}
+    <div className="w-full">
+      <div className="flex flex-col items-center">
+        {viewSwitcher}
+      </div>
 
-      {/* Header + Compact Wallet & Boost Strip */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Link
-            href="/wallet"
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-pink-200 hover:bg-pink-50/40"
-          >
-            <Coins className="h-3.5 w-3.5 text-amber-500" />
-            <span>{wallet.coinBalance} coins</span>
-          </Link>
+      {/* Search + Filter Bar (matches grid layout reference) */}
+      <div className="mb-3 flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search name or location..."
+            className="w-full rounded-xl border border-slate-200/90 bg-white py-2.5 pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 shadow-2xs outline-none transition focus:border-pink-500 focus:ring-2 focus:ring-pink-200"
+          />
+        </div>
+        <Link
+          href="/settings"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 shadow-2xs transition hover:border-pink-200 hover:bg-pink-50/40"
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+          <span>Filter</span>
+        </Link>
+      </div>
 
+      {/* Count + Coins / Boost Strip */}
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+          <Users className="h-4 w-4 text-slate-400" />
+          <span>
+            <strong className="text-slate-900">{filteredCandidates.length}</strong> of{" "}
+            {Math.max(totalCount, candidates.length).toLocaleString()} profiles
+          </span>
           <button
             type="button"
             onClick={load}
             disabled={loading}
-            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
+            aria-label="Refresh profiles"
+            className="ml-1 inline-flex items-center text-pink-600 hover:text-pink-700 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
           </button>
         </div>
 
-        {wallet.isBoosted ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-100 px-3 py-1.5 text-xs font-semibold text-violet-700">
-            <Zap className="h-3.5 w-3.5 fill-current" />
-            <span>
-              Boosted until{" "}
-              {wallet.boostedUntil
-                ? new Date(wallet.boostedUntil).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : "active"}
-            </span>
-          </span>
-        ) : (
-          <button
-            type="button"
-            disabled={boostBusy}
-            onClick={triggerBoost}
-            className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-violet-700 disabled:opacity-50"
+        <div className="flex items-center gap-1.5">
+          <Link
+            href="/wallet"
+            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:border-pink-200"
           >
-            <Zap className="h-3.5 w-3.5" />
-            <span>
-              {boostBusy ? "Boosting…" : `Boost (${wallet.boostCoinCost})`}
+            <Coins className="h-3.5 w-3.5 text-amber-500" />
+            <span>{wallet.coinBalance}</span>
+          </Link>
+
+          {wallet.isBoosted ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-1 text-xs font-semibold text-violet-700">
+              <Zap className="h-3 w-3 fill-current" />
+              <span>Boosted</span>
             </span>
-          </button>
-        )}
+          ) : (
+            <button
+              type="button"
+              disabled={boostBusy}
+              onClick={triggerBoost}
+              className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-2.5 py-1 text-xs font-semibold text-white shadow-2xs transition hover:bg-violet-700 disabled:opacity-50"
+            >
+              <Zap className="h-3 w-3" />
+              <span>{boostBusy ? "…" : `Boost (${wallet.boostCoinCost})`}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {toastMsg && (
-        <div className="mb-3 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 shadow-2xs">
+        <div className="mb-3 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {loading ? (
-        <div className="animate-pulse space-y-5">
-          <div className="h-[480px] w-full rounded-3xl bg-slate-200/80" />
-          <div className="h-[480px] w-full rounded-3xl bg-slate-200/70" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="aspect-[3/4] animate-pulse rounded-2xl bg-slate-200/80"
+            />
+          ))}
         </div>
       ) : errorMsg ? (
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-pink-50 text-pink-500">
-            <Sparkles className="h-7 w-7" />
-          </div>
+        <div className="mx-auto max-w-md rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
           <h2 className="text-lg font-bold text-slate-900">{errorMsg}</h2>
-          <p className="mt-1.5 text-sm text-slate-500">
-            Make sure your profile is complete so we can find great matches for you.
-          </p>
-          <div className="mt-5 flex justify-center gap-2.5">
+          <div className="mt-4 flex justify-center gap-2.5">
             <Link
               href="/profile"
-              className="rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:from-pink-600 hover:to-rose-600"
+              className="rounded-full bg-pink-500 px-5 py-2 text-sm font-semibold text-white"
             >
               Complete Profile
             </Link>
             <button
               type="button"
               onClick={load}
-              className="rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-full border border-slate-300 bg-white px-5 py-2 text-sm font-medium text-slate-700"
             >
               Retry
             </button>
           </div>
         </div>
-      ) : candidates.length === 0 ? (
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-pink-50 text-pink-500">
-            <Compass className="h-8 w-8" />
+      ) : filteredCandidates.length === 0 ? (
+        <div className="mx-auto max-w-md rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-pink-50 text-pink-500">
+            <Compass className="h-7 w-7" />
           </div>
-          <h2 className="text-xl font-bold text-slate-900">
-            No profiles match your filters
+          <h2 className="text-lg font-bold text-slate-900">
+            {searchQuery.trim()
+              ? "No profiles match your search"
+              : "No profiles match your filters"}
           </h2>
-          <p className="mt-1.5 text-sm text-slate-500">
-            Try expanding your distance or age range in Settings, or switch to the Video Call tab.
+          <p className="mt-1 text-sm text-slate-500">
+            {searchQuery.trim()
+              ? "Try a different name or city."
+              : "Try expanding your age or distance filters in Settings."}
           </p>
-          <div className="mt-6 flex flex-wrap justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={load}
-              className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:from-pink-600 hover:to-rose-600"
-            >
-              <RefreshCw className="h-4 w-4" />
-              <span>Refresh</span>
-            </button>
-            <Link
-              href="/settings"
-              className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-              <span>Adjust filters</span>
-            </Link>
+          <div className="mt-5 flex justify-center gap-2">
+            {searchQuery.trim() ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="rounded-full bg-pink-500 px-5 py-2 text-xs font-semibold text-white"
+              >
+                Clear search
+              </button>
+            ) : (
+              <Link
+                href="/settings"
+                className="rounded-full bg-pink-500 px-5 py-2 text-xs font-semibold text-white"
+              >
+                Adjust filters
+              </Link>
+            )}
           </div>
         </div>
       ) : (
-        /* Vertical Top-Down Scroll Feed */
-        <div className="space-y-6">
-          <p className="px-1 text-xs font-medium text-slate-500">
-            Scroll down to explore profiles · {candidates.length}{" "}
-            {candidates.length === 1 ? "person" : "people"} found
-          </p>
-
-          {candidates.map((c) => {
-            const photoIdx = photoIndexByUser[c.userId] ?? 0
-            const activePhoto = c.photos[photoIdx] ?? c.photos[0] ?? null
+        /* 2-Column Mobile / 3-4 Column Desktop Portrait Grid */
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {filteredCandidates.map((c) => {
             const isOnline = Boolean(onlineUsers[c.userId])
             const isBusy = busyUserId === c.userId
             const swipeStatus = c.mySwipeType ?? c.likedType ?? null
-            const hasPreviouslyInteracted = swipeStatus !== null
+            const hasInteracted = swipeStatus !== null
+            const primaryPhoto = c.photos[0] ?? null
 
             return (
               <article
                 key={c.userId}
-                className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-md"
+                className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition hover:shadow-md"
               >
-                {/* Photo Area */}
-                <div className="relative h-[420px] w-full bg-slate-900 sm:h-[460px]">
-                  {activePhoto ? (
+                {/* Portrait Photo + Bottom Scrim Info */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewPhotoIdx(0)
+                    setViewProfileId(c.userId)
+                  }}
+                  className="group relative aspect-[3/4] w-full overflow-hidden bg-slate-900 text-left"
+                >
+                  {primaryPhoto ? (
                     <img
-                      src={activePhoto}
+                      src={primaryPhoto}
                       alt={c.displayName}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                     />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-pink-400 via-rose-400 to-amber-300 text-6xl font-bold text-white">
+                    <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-pink-400 via-rose-400 to-amber-300 text-4xl font-bold text-white">
                       {getInitials(c.displayName)}
                     </div>
                   )}
 
-                  {/* Multi-Photo Progress Bars + Prev/Next Tap Controls */}
-                  {c.photos.length > 1 && (
-                    <>
-                      <div className="absolute inset-x-3 top-3 flex gap-1.5">
-                        {c.photos.map((_, idx) => (
-                          <span
-                            key={idx}
-                            className={`h-1 flex-1 rounded-full transition ${
-                              idx === photoIdx ? "bg-white" : "bg-white/40"
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        aria-label="Previous photo"
-                        onClick={() => stepPhoto(c.userId, c.photos.length, -1)}
-                        className="absolute left-2.5 top-1/2 -translate-y-1/2 rounded-full bg-black/35 p-1.5 text-white backdrop-blur-xs transition hover:bg-black/55"
-                      >
-                        <ChevronLeft className="h-5 w-5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Next photo"
-                        onClick={() => stepPhoto(c.userId, c.photos.length, 1)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full bg-black/35 p-1.5 text-white backdrop-blur-xs transition hover:bg-black/55"
-                      >
-                        <ChevronRight className="h-5 w-5" />
-                      </button>
-                    </>
-                  )}
-
-                  {/* Status Badges (Top Left / Top Right) */}
-                  <div className="absolute left-3.5 top-6 flex flex-wrap gap-1.5">
-                    {isOnline && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                        <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                        Online
-                      </span>
-                    )}
+                  {/* Subtle Top Badge (Matched / Liked / Super Liked / Passed / Boosted) */}
+                  <div className="absolute left-2 top-2 flex flex-wrap gap-1">
                     {c.isBoosted && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-violet-600/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                        <Zap className="h-3 w-3 fill-current" />
-                        Boosted
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-violet-600/90 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs">
+                        <Zap className="h-2.5 w-2.5 fill-current" />
+                        Top
                       </span>
                     )}
                     {c.isMatched ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                        <Sparkles className="h-3 w-3" />
+                      <span className="rounded-full bg-emerald-500/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs">
                         Matched
                       </span>
                     ) : swipeStatus === "SUPERLIKE" ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                        <Star className="h-3 w-3 fill-current" />
-                        You Super Liked
+                      <span className="rounded-full bg-sky-500/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs">
+                        Super Liked
                       </span>
                     ) : swipeStatus === "LIKE" ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-pink-500/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                        <ThumbsUp className="h-3 w-3" />
-                        You Liked
+                      <span className="rounded-full bg-pink-500/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs">
+                        Liked
                       </span>
                     ) : swipeStatus === "PASS" ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-800/85 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                        Previously Passed
+                      <span className="rounded-full bg-slate-900/80 px-2 py-0.5 text-[10px] font-semibold text-white/90">
+                        Passed
                       </span>
                     ) : null}
                   </div>
 
-                  {/* Bottom Gradient Overlay for Name & Location */}
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-5 pb-4 pt-16 text-white">
-                    <div className="flex items-center gap-1.5">
-                      <h2 className="truncate text-2xl font-extrabold tracking-tight">
-                        {c.displayName}, {c.age}
+                  {/* Bottom Name, City & Active Status Overlay */}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pb-2.5 pt-12 text-white">
+                    <div className="flex items-center gap-1">
+                      <h2 className="truncate text-[15px] font-bold leading-tight">
+                        {c.displayName}
                       </h2>
+                      <span className="shrink-0 text-xs font-medium text-white/80">
+                        {c.age}
+                      </span>
                       {c.isVerified && (
-                        <BadgeCheck className="h-5 w-5 shrink-0 text-sky-400" />
+                        <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-sky-400" />
                       )}
                     </div>
-                    {(c.city || c.distanceKm != null) && (
-                      <p className="mt-1 flex items-center gap-1 text-xs font-medium text-white/90">
-                        <MapPin className="h-3.5 w-3.5 shrink-0" />
-                        <span>
-                          {[
-                            c.city,
-                            c.distanceKm != null ? `${c.distanceKm} km away` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
+                    {c.city && (
+                      <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-white/85">
+                        <MapPin className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{c.city}</span>
                       </p>
                     )}
-                  </div>
-                </div>
-
-                {/* Details + Prominent Like Action Bar (No Dislike / X Button) */}
-                <div className="space-y-3.5 p-4">
-                  {c.bio && (
-                    <p className="line-clamp-3 text-sm leading-relaxed text-slate-600">
-                      {c.bio}
+                    <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/75">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          isOnline ? "bg-emerald-400" : "bg-slate-400"
+                        }`}
+                      />
+                      <span className={isOnline ? "font-semibold text-emerald-300" : ""}>
+                        {isOnline ? "Online" : formatLastActive(c.lastActiveAt)}
+                      </span>
                     </p>
-                  )}
+                  </div>
+                </button>
 
-                  {c.interests.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {c.interests.slice(0, 6).map((interest) => (
-                        <span
-                          key={interest}
-                          className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700"
-                        >
-                          {interest}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                {/* Two-Button Footer: View + Prominent Like / Chat */}
+                <div className="grid grid-cols-2 gap-1.5 p-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewPhotoIdx(0)
+                      setViewProfileId(c.userId)
+                    }}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                  >
+                    <Eye className="h-3.5 w-3.5 shrink-0" />
+                    <span>View</span>
+                  </button>
 
-                  {/* Action Row: Prominent LIKE button + Super Like + Message/Chat */}
-                  <div className="flex items-center gap-2 pt-1">
+                  {c.isMatched && c.conversationId ? (
+                    <Link
+                      href={`/chat/${c.conversationId}`}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-2 py-2 text-xs font-bold text-white shadow-2xs transition hover:from-emerald-600 hover:to-teal-600"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>Chat</span>
+                    </Link>
+                  ) : (
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleLikeAction(c, "LIKE")}
-                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-500 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:from-pink-600 hover:to-rose-600 active:scale-[0.98] disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 px-2 py-2 text-xs font-bold text-white shadow-2xs transition hover:from-pink-600 hover:to-rose-600 disabled:opacity-50"
                     >
-                      <ThumbsUp className="h-4.5 w-4.5" />
-                      <span>
-                        {isBusy
-                          ? "Sending…"
-                          : hasPreviouslyInteracted
-                            ? "Like Again"
-                            : "Like"}
+                      <ThumbsUp className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        {isBusy ? "…" : hasInteracted ? "Like+" : "Like"}
                       </span>
                     </button>
-
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleLikeAction(c, "SUPERLIKE")}
-                      title={`Super Like (${wallet.superLikeCoinCost} coins)`}
-                      className="inline-flex items-center justify-center gap-1 rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-xs font-bold text-sky-700 transition hover:bg-sky-100 disabled:opacity-50"
-                    >
-                      <Star className="h-4 w-4" />
-                      <span>{wallet.superLikeCoinCost}</span>
-                    </button>
-
-                    {c.isMatched && c.conversationId ? (
-                      <Link
-                        href={`/chat/${c.conversationId}`}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
-                      >
-                        <MessageCircle className="h-4 w-4" />
-                        <span>Chat</span>
-                      </Link>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMsgDraft("")
-                          setMsgError("")
-                          setMsgTarget({
-                            userId: c.userId,
-                            displayName: c.displayName,
-                          })
-                        }}
-                        title="Send Message Request"
-                        className="inline-flex items-center justify-center gap-1 rounded-2xl border border-violet-200 bg-violet-50 px-3.5 py-3 text-xs font-bold text-violet-700 transition hover:bg-violet-100"
-                      >
-                        <MessageCircle className="h-4 w-4" />
-                        <span>Message</span>
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
               </article>
             )
@@ -993,6 +1156,7 @@ export default function SwipeDeck({
         </div>
       )}
 
+      {profileDetailModal}
       {messageModal}
       {coinModal}
       {celebrationModal}
