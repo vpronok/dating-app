@@ -20,6 +20,12 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
 
+sealed class DeepLinkEvent {
+  data class VerifyEmail(val email: String, val token: String) : DeepLinkEvent()
+  data class VerifyEmailChange(val token: String) : DeepLinkEvent()
+  data class VerifiedNotice(val type: String, val email: String?) : DeepLinkEvent()
+}
+
 class AppContainer(context: Context) {
   val json: Json = Json {
     ignoreUnknownKeys = true
@@ -35,6 +41,7 @@ class AppContainer(context: Context) {
   val sessionExpired: SharedFlow<Unit> = _sessionExpired.asSharedFlow()
 
   val pendingNotificationConvoId = MutableStateFlow<String?>(null)
+  val pendingDeepLink = MutableStateFlow<DeepLinkEvent?>(null)
 
   private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
     .addInterceptor(BearerAuthInterceptor(sessionStore))

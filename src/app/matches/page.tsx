@@ -145,7 +145,7 @@ export default async function MatchesPage() {
     <div className="min-h-dvh bg-slate-50 text-slate-900">
       <AppNav isAdmin={isAdmin} />
 
-      <main className="mx-auto max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-2xl px-4 pb-24 pt-6 sm:px-6 sm:py-8 md:pb-10">
         <div className="mb-5 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
@@ -153,7 +153,7 @@ export default async function MatchesPage() {
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
               {rows.length === 0
-                ? "Start swiping to find your next match"
+                ? "Browse Find your Match to connect with someone new"
                 : `${rows.length} active ${rows.length === 1 ? "conversation" : "conversations"}`}
             </p>
           </div>
@@ -161,7 +161,7 @@ export default async function MatchesPage() {
             href="/discover"
             className="rounded-full bg-pink-500 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-pink-600"
           >
-            Discover
+            Find your Match
           </Link>
         </div>
 
@@ -171,13 +171,13 @@ export default async function MatchesPage() {
               No matches yet
             </p>
             <p className="mt-1 text-sm text-slate-500">
-              Head over to Discover and like profiles to start chatting.
+              Head over to Find your Match and like profiles to start chatting.
             </p>
             <Link
               href="/discover"
               className="mt-4 inline-block rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:from-pink-600 hover:to-rose-600"
             >
-              Start discovering
+              Find your Match
             </Link>
           </div>
         ) : (

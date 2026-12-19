@@ -29,8 +29,9 @@ export async function GET(req: Request) {
   const maxDistanceKm = pref?.maxDistanceKm ?? 50
   const seekingGenders = pref?.seekingGenders ?? []
 
-  // Keep previously liked profiles in Discover; only exclude passed & blocked users
-  const [swipes, blocks] = await Promise.all([
+  // Keep all previously liked and passed profiles visible with status badges;
+  // only exclude blocked users and self.
+  const [swipes, blocks, matches] = await Promise.all([
     prisma.swipe.findMany({
       where: { swiperId: meId },
       select: { swipeeId: true, type: true },
@@ -39,22 +40,34 @@ export async function GET(req: Request) {
       where: { OR: [{ blockerId: meId }, { blockedId: meId }] },
       select: { blockerId: true, blockedId: true },
     }),
+    prisma.match.findMany({
+      where: { OR: [{ userAId: meId }, { userBId: meId }] },
+      select: {
+        userAId: true,
+        userBId: true,
+        conversation: { select: { id: true } },
+      },
+    }),
   ])
 
-  const passedIds: string[] = []
-  const likedMap = new Map<string, "LIKE" | "SUPERLIKE">()
+  const swipeMap = new Map<string, "LIKE" | "SUPERLIKE" | "PASS">()
   for (const s of swipes) {
-    if (s.type === "PASS") {
-      passedIds.push(s.swipeeId)
-    } else if (s.type === "LIKE" || s.type === "SUPERLIKE") {
-      likedMap.set(s.swipeeId, s.type)
+    if (s.type === "LIKE" || s.type === "SUPERLIKE" || s.type === "PASS") {
+      swipeMap.set(s.swipeeId, s.type)
     }
   }
 
-  const blockedIds = blocks.map((b) =>
-    b.blockerId === meId ? b.blockedId : b.blockerId
-  )
-  const excludeIds = [...new Set([...passedIds, ...blockedIds])]
+  const matchMap = new Map<string, string | null>()
+  for (const m of matches) {
+    const otherId = m.userAId === meId ? m.userBId : m.userAId
+    matchMap.set(otherId, m.conversation?.id ?? null)
+  }
+
+  const blockedIds = [
+    ...new Set(
+      blocks.map((b) => (b.blockerId === meId ? b.blockedId : b.blockerId))
+    ),
+  ]
 
   const now = new Date()
   const maxBirth = new Date(now.getFullYear() - minAge, now.getMonth(), now.getDate())
@@ -62,7 +75,7 @@ export async function GET(req: Request) {
 
   const candidates = await prisma.profile.findMany({
     where: {
-      userId: { not: meId, notIn: excludeIds },
+      userId: { not: meId, notIn: blockedIds },
       user: { isActive: true },
       birthDate: { lte: maxBirth, gte: minBirth },
       ...(seekingGenders.length > 0 ? { gender: { in: seekingGenders } } : {}),
@@ -95,7 +108,14 @@ export async function GET(req: Request) {
       const isBoosted = Boolean(
         c.user.boostedUntil && c.user.boostedUntil > now
       )
-      const likedType = likedMap.get(c.userId) ?? null
+      const mySwipeType = swipeMap.get(c.userId) ?? null
+      const likedType =
+        mySwipeType === "LIKE" || mySwipeType === "SUPERLIKE"
+          ? mySwipeType
+          : null
+      const isMatched = matchMap.has(c.userId)
+      const conversationId = matchMap.get(c.userId) ?? null
+
       return {
         userId: c.userId,
         displayName: c.displayName,
@@ -108,8 +128,11 @@ export async function GET(req: Request) {
         interests: c.interests,
         isVerified: c.isVerified,
         isBoosted,
+        mySwipeType,
         previouslyLiked: Boolean(likedType),
         likedType,
+        isMatched,
+        conversationId,
         photos: c.photos.map((p) => p.url),
         distanceKm,
       }
@@ -121,12 +144,13 @@ export async function GET(req: Request) {
     })
     .sort((a, b) => {
       if (a.isBoosted !== b.isBoosted) return a.isBoosted ? -1 : 1
-      if (a.previouslyLiked !== b.previouslyLiked) {
-        return a.previouslyLiked ? 1 : -1
-      }
+      const rank = (t: string | null) =>
+        t === null ? 0 : t === "LIKE" || t === "SUPERLIKE" ? 1 : 2
+      const rDiff = rank(a.mySwipeType) - rank(b.mySwipeType)
+      if (rDiff !== 0) return rDiff
       return (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9)
     })
-    .slice(0, 30)
+    .slice(0, 60)
 
   return NextResponse.json({ candidates: results })
 }

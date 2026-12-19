@@ -84,6 +84,12 @@ class SparkRepository(
   suspend fun resendVerification(email: String): ApiResult<OkResponse> =
     safeCall { api.resendVerification(EmailOnlyRequest(email.trim().lowercase())) }
 
+  suspend fun verifyEmail(email: String, token: String): ApiResult<VerifyEmailResponse> =
+    safeCall { api.verifyEmail(VerifyEmailRequest(email.trim().lowercase(), token.trim())) }
+
+  suspend fun verifyEmailChange(token: String): ApiResult<VerifyEmailResponse> =
+    safeCall { api.verifyEmailChange(VerifyEmailChangeRequest(token.trim())) }
+
   suspend fun forgotPassword(email: String): ApiResult<OkResponse> =
     safeCall { api.forgotPassword(EmailOnlyRequest(email.trim().lowercase())) }
 

@@ -4,6 +4,8 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Coins,
   CreditCard,
   Crown,
@@ -125,6 +127,11 @@ export default function MonetizationPanel({
 
   // Payment manual recovery state
   const [recoveringId, setRecoveringId] = useState<string | null>(null)
+  const [paymentsExpanded, setPaymentsExpanded] = useState(false)
+  const [auditExpanded, setAuditExpanded] = useState(false)
+  const pendingOrFailedCount = payments.filter(
+    (p) => p.status === "PENDING" || p.status === "FAILED"
+  ).length
 
   async function savePricing(e: React.FormEvent) {
     e.preventDefault()
@@ -694,106 +701,135 @@ export default function MonetizationPanel({
         </form>
       </div>
 
-      {/* Recent Payments Table (with 1-Click Manual Recovery) */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-        <div className="mb-4">
-          <h2 className="text-base font-semibold text-slate-900">
-            Recent Payment Attempts &amp; Gateway Recovery
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Any Pending or Failed M-Pesa / Card payment can be verified and manually credited right here.
-          </p>
-        </div>
+      {/* Recent Payments Table (Expandable / Collapsible with 1-Click Manual Recovery) */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+        <button
+          type="button"
+          onClick={() => setPaymentsExpanded((v) => !v)}
+          aria-expanded={paymentsExpanded}
+          className="flex w-full items-center justify-between gap-3 p-5 text-left transition hover:bg-slate-50/70"
+        >
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900">
+                Recent Payment Attempts &amp; Gateway Recovery
+              </h2>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                {payments.length}
+              </span>
+              {pendingOrFailedCount > 0 && (
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                  {pendingOrFailedCount} pending/failed
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Any Pending or Failed M-Pesa / Card payment can be verified and manually credited right here.
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">
+            <span>{paymentsExpanded ? "Collapse" : "Expand"}</span>
+            {paymentsExpanded ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </span>
+        </button>
 
-        {payments.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-400">
-            No payment transactions recorded yet.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs uppercase text-slate-400">
-                  <th className="py-2.5 pr-4">User</th>
-                  <th className="py-2.5 pr-4">Item</th>
-                  <th className="py-2.5 pr-4">Gateway</th>
-                  <th className="py-2.5 pr-4">Amount</th>
-                  <th className="py-2.5 pr-4">Ref / Phone</th>
-                  <th className="py-2.5 pr-4">Status</th>
-                  <th className="py-2.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {payments.map((p) => {
-                  const canRecover =
-                    p.status === "PENDING" || p.status === "FAILED"
-                  return (
-                    <tr key={p.id}>
-                      <td className="py-3 pr-4">
-                        <div className="font-medium text-slate-900">
-                          {p.userName ?? p.userEmail}
-                        </div>
-                        <div className="text-xs text-slate-400">
-                          {p.userEmail}
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4 text-slate-700">
-                        {p.kind === "COIN_TOPUP"
-                          ? `${p.coinsGranted} Coins`
-                          : `Premium (${p.premiumDays}d)`}
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-slate-500">
-                        {p.provider}
-                      </td>
-                      <td className="py-3 pr-4 text-slate-700">
-                        ${p.amountUsd.toFixed(2)}
-                        {p.amountKes && (
-                          <div className="text-[11px] text-slate-400">
-                            KES {p.amountKes.toLocaleString()}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-xs text-slate-500">
-                        {p.externalRef ?? p.phoneNumber ?? "—"}
-                      </td>
-                      <td className="py-3 pr-4">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            p.status === "COMPLETED" ||
-                            p.status === "MANUALLY_CREDITED"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : p.status === "FAILED"
-                                ? "bg-red-50 text-red-700"
-                                : "bg-amber-50 text-amber-700"
-                          }`}
-                        >
-                          {p.status}
-                        </span>
-                      </td>
-                      <td className="py-3 text-right">
-                        {canRecover ? (
-                          <button
-                            type="button"
-                            disabled={recoveringId === p.id}
-                            onClick={() => recoverPayment(p)}
-                            className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>
-                              {recoveringId === p.id
-                                ? "Crediting…"
-                                : "Verify & Credit"}
-                            </span>
-                          </button>
-                        ) : (
-                          <span className="text-xs text-slate-400">Done</span>
-                        )}
-                      </td>
+        {paymentsExpanded && (
+          <div className="border-t border-slate-100 px-5 pb-5 pt-3">
+            {payments.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-400">
+                No payment transactions recorded yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs uppercase text-slate-400">
+                      <th className="py-2.5 pr-4">User</th>
+                      <th className="py-2.5 pr-4">Item</th>
+                      <th className="py-2.5 pr-4">Gateway</th>
+                      <th className="py-2.5 pr-4">Amount</th>
+                      <th className="py-2.5 pr-4">Ref / Phone</th>
+                      <th className="py-2.5 pr-4">Status</th>
+                      <th className="py-2.5 text-right">Action</th>
                     </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {payments.map((p) => {
+                      const canRecover =
+                        p.status === "PENDING" || p.status === "FAILED"
+                      return (
+                        <tr key={p.id}>
+                          <td className="py-3 pr-4">
+                            <div className="font-medium text-slate-900">
+                              {p.userName ?? p.userEmail}
+                            </div>
+                            <div className="text-xs text-slate-400">
+                              {p.userEmail}
+                            </div>
+                          </td>
+                          <td className="py-3 pr-4 text-slate-700">
+                            {p.kind === "COIN_TOPUP"
+                              ? `${p.coinsGranted} Coins`
+                              : `Premium (${p.premiumDays}d)`}
+                          </td>
+                          <td className="py-3 pr-4 text-xs text-slate-500">
+                            {p.provider}
+                          </td>
+                          <td className="py-3 pr-4 text-slate-700">
+                            ${p.amountUsd.toFixed(2)}
+                            {p.amountKes && (
+                              <div className="text-[11px] text-slate-400">
+                                KES {p.amountKes.toLocaleString()}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4 font-mono text-xs text-slate-500">
+                            {p.externalRef ?? p.phoneNumber ?? "—"}
+                          </td>
+                          <td className="py-3 pr-4">
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                p.status === "COMPLETED" ||
+                                p.status === "MANUALLY_CREDITED"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : p.status === "FAILED"
+                                    ? "bg-red-50 text-red-700"
+                                    : "bg-amber-50 text-amber-700"
+                              }`}
+                            >
+                              {p.status}
+                            </span>
+                          </td>
+                          <td className="py-3 text-right">
+                            {canRecover ? (
+                              <button
+                                type="button"
+                                disabled={recoveringId === p.id}
+                                onClick={() => recoverPayment(p)}
+                                className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>
+                                  {recoveringId === p.id
+                                    ? "Crediting…"
+                                    : "Verify & Credit"}
+                                </span>
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-400">Done</span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -801,65 +837,95 @@ export default function MonetizationPanel({
       {/* Dispute Resolution: User Credit Deductions & Statement Emailer */}
       <DisputeStatementPanel users={users} />
 
-      {/* Manual Credit Audit Log */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-        <h2 className="mb-3 text-base font-semibold text-slate-900">
-          Admin Credit Audit Log
-        </h2>
-        {adminCredits.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-400">
-            No manual credit adjustments yet.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs uppercase text-slate-400">
-                  <th className="py-2 pr-4">User</th>
-                  <th className="py-2 pr-4">Adjustment</th>
-                  <th className="py-2 pr-4">Reason</th>
-                  <th className="py-2 pr-4">Ref</th>
-                  <th className="py-2 pr-4">By Admin</th>
-                  <th className="py-2 text-right">Date</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {adminCredits.map((c) => (
-                  <tr key={c.id}>
-                    <td className="py-2.5 pr-4 font-medium text-slate-800">
-                      {c.userName ?? c.userEmail}
-                    </td>
-                    <td
-                      className={`py-2.5 pr-4 font-semibold ${
-                        c.amount > 0
-                          ? "text-emerald-600"
-                          : c.amount < 0
-                            ? "text-red-600"
-                            : "text-pink-600"
-                      }`}
-                    >
-                      {c.amount > 0
-                        ? `+${c.amount} coins`
-                        : c.amount < 0
-                          ? `${c.amount} coins`
-                          : "Premium"}
-                    </td>
-                    <td className="py-2.5 pr-4 text-slate-600">
-                      {c.description}
-                    </td>
-                    <td className="py-2.5 pr-4 font-mono text-xs text-slate-500">
-                      {c.reference ?? "—"}
-                    </td>
-                    <td className="py-2.5 pr-4 text-xs text-slate-500">
-                      {c.adminEmail}
-                    </td>
-                    <td className="py-2.5 text-right text-xs text-slate-400">
-                      {new Date(c.createdAt).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {/* Manual Credit Audit Log (Expandable / Collapsible) */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+        <button
+          type="button"
+          onClick={() => setAuditExpanded((v) => !v)}
+          aria-expanded={auditExpanded}
+          className="flex w-full items-center justify-between gap-3 p-5 text-left transition hover:bg-slate-50/70"
+        >
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900">
+                Admin Credit Audit Log
+              </h2>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                {adminCredits.length}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              History of manual coin grants, deductions, and Premium adjustments made by admins.
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">
+            <span>{auditExpanded ? "Collapse" : "Expand"}</span>
+            {auditExpanded ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </span>
+        </button>
+
+        {auditExpanded && (
+          <div className="border-t border-slate-100 px-5 pb-5 pt-3">
+            {adminCredits.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-400">
+                No manual credit adjustments yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs uppercase text-slate-400">
+                      <th className="py-2 pr-4">User</th>
+                      <th className="py-2 pr-4">Adjustment</th>
+                      <th className="py-2 pr-4">Reason</th>
+                      <th className="py-2 pr-4">Ref</th>
+                      <th className="py-2 pr-4">By Admin</th>
+                      <th className="py-2 text-right">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {adminCredits.map((c) => (
+                      <tr key={c.id}>
+                        <td className="py-2.5 pr-4 font-medium text-slate-800">
+                          {c.userName ?? c.userEmail}
+                        </td>
+                        <td
+                          className={`py-2.5 pr-4 font-semibold ${
+                            c.amount > 0
+                              ? "text-emerald-600"
+                              : c.amount < 0
+                                ? "text-red-600"
+                                : "text-pink-600"
+                          }`}
+                        >
+                          {c.amount > 0
+                            ? `+${c.amount} coins`
+                            : c.amount < 0
+                              ? `${c.amount} coins`
+                              : "Premium"}
+                        </td>
+                        <td className="py-2.5 pr-4 text-slate-600">
+                          {c.description}
+                        </td>
+                        <td className="py-2.5 pr-4 font-mono text-xs text-slate-500">
+                          {c.reference ?? "—"}
+                        </td>
+                        <td className="py-2.5 pr-4 text-xs text-slate-500">
+                          {c.adminEmail}
+                        </td>
+                        <td className="py-2.5 text-right text-xs text-slate-400">
+                          {new Date(c.createdAt).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </section>

@@ -71,7 +71,7 @@ export default async function WalletPage({
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900">
       <AppNav isAdmin={isAdmin} />
-      <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-4xl px-4 pb-24 pt-6 sm:px-6 sm:py-8 md:pb-10">
         <div className="mb-6">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
             Credit

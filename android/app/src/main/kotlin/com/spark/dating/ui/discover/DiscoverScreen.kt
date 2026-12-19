@@ -1,12 +1,9 @@
 package com.spark.dating.ui.discover
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,9 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocationOn
@@ -38,6 +35,7 @@ import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Videocam
@@ -62,7 +60,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,8 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -104,11 +99,11 @@ import com.spark.dating.ui.theme.SparkSlate500
 import com.spark.dating.ui.theme.SparkSlate900
 import com.spark.dating.ui.theme.SparkSurface
 import com.spark.dating.ui.theme.SparkViolet
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
-private enum class DiscoverView(val label: String) {
-  DECK("Discover"),
+private enum class MatchFeedTab(val label: String) {
+  FIND_MATCH("Find your Match"),
   VIDEO_CALL("Video Call"),
 }
 
@@ -135,7 +130,7 @@ fun DiscoverScreen(
   val scope = rememberCoroutineScope()
   val socketManager = repository.socketManager
   val onlineUsers by socketManager.onlineUsers.collectAsState()
-  var activeView by remember { mutableStateOf(DiscoverView.DECK) }
+  var activeView by remember { mutableStateOf(MatchFeedTab.FIND_MATCH) }
 
   var candidates by remember { mutableStateOf<List<CandidateDto>>(emptyList()) }
   var loading by remember { mutableStateOf(true) }
@@ -144,7 +139,7 @@ fun DiscoverScreen(
   var videoLoading by remember { mutableStateOf(false) }
   var callingUserId by remember { mutableStateOf<String?>(null) }
 
-  var swiping by remember { mutableStateOf(false) }
+  var busyUserId by remember { mutableStateOf<String?>(null) }
   var boosting by remember { mutableStateOf(false) }
   var statusMessage by remember { mutableStateOf<String?>(null) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -157,12 +152,25 @@ fun DiscoverScreen(
   var messageSending by remember { mutableStateOf(false) }
   var messageError by remember { mutableStateOf<String?>(null) }
 
+  fun flashStatus(msg: String) {
+    statusMessage = msg
+    scope.launch {
+      delay(3200)
+      if (statusMessage == msg) statusMessage = null
+    }
+  }
+
   fun loadCandidates() {
     scope.launch {
       loading = true
       errorMessage = null
       when (val res = repository.getDiscover()) {
-        is ApiResult.Success -> candidates = res.data.candidates
+        is ApiResult.Success -> {
+          candidates = res.data.candidates
+          if (res.data.candidates.isNotEmpty()) {
+            socketManager.queryPresence(res.data.candidates.map { it.userId })
+          }
+        }
         is ApiResult.Error -> errorMessage = res.message
       }
       loading = false
@@ -229,20 +237,32 @@ fun DiscoverScreen(
 
   LaunchedEffect(activeView) {
     when (activeView) {
-      DiscoverView.DECK -> Unit
-      DiscoverView.VIDEO_CALL -> loadVideoUsers()
+      MatchFeedTab.FIND_MATCH -> Unit
+      MatchFeedTab.VIDEO_CALL -> loadVideoUsers()
     }
   }
 
-  fun performSwipe(candidate: CandidateDto, type: String) {
-    if (swiping) return
+  fun sendLike(candidate: CandidateDto, type: String) {
+    if (busyUserId != null) return
     scope.launch {
-      swiping = true
+      busyUserId = candidate.userId
       errorMessage = null
-      statusMessage = null
       when (val res = repository.swipe(candidate.userId, type)) {
         is ApiResult.Success -> {
-          candidates = candidates.filterNot { it.userId == candidate.userId }
+          // Keep the person in the feed and update their badge in place so the user can like again anytime
+          candidates = candidates.map { item ->
+            if (item.userId == candidate.userId) {
+              item.copy(
+                mySwipeType = type,
+                previouslyLiked = true,
+                likedType = type,
+                isMatched = res.data.match || item.isMatched,
+                conversationId = res.data.conversationId ?: item.conversationId,
+              )
+            } else {
+              item
+            }
+          }
           if (type == "SUPERLIKE") {
             onWalletRefresh()
           }
@@ -258,25 +278,26 @@ fun DiscoverScreen(
                 photo = candidate.photos.firstOrNull(),
               ),
             )
-          }
-          if (candidates.size <= 1) {
-            val more = repository.getDiscover()
-            if (more is ApiResult.Success) {
-              val existingIds = candidates.map { it.userId }.toSet()
-              candidates = candidates + more.data.candidates.filter { it.userId !in existingIds }
-            }
+          } else {
+            flashStatus(
+              if (type == "SUPERLIKE") {
+                "Sent a Super Like to ${candidate.displayName}!"
+              } else {
+                "Liked ${candidate.displayName}!"
+              }
+            )
           }
         }
         is ApiResult.Error -> {
           if (res.statusCode == 402 || res.errorCode == "INSUFFICIENT_COINS") {
             insufficientCoinsPrompt =
-              "A Super Like costs ${wallet.pricing.superLikeCoinCost} coins. Top up your wallet to stand out!"
+              "A Super Like costs ${wallet.pricing.superLikeCoinCost} coins. Top up your credit to stand out!"
           } else {
             errorMessage = res.message
           }
         }
       }
-      swiping = false
+      busyUserId = null
     }
   }
 
@@ -290,14 +311,22 @@ fun DiscoverScreen(
       when (val res = repository.sendMessageRequest(target.otherUser.id, text)) {
         is ApiResult.Success -> {
           val convoId = res.data.conversationId
-          candidates = candidates.filterNot { it.userId == target.otherUser.id }
+          if (!convoId.isNullOrBlank()) {
+            candidates = candidates.map { item ->
+              if (item.userId == target.otherUser.id) {
+                item.copy(isMatched = true, conversationId = convoId)
+              } else {
+                item
+              }
+            }
+          }
           messageTarget = null
           messageDraft = ""
           onWalletRefresh()
           if (!convoId.isNullOrBlank()) {
             onOpenChat(convoId, target.otherUser)
           } else {
-            statusMessage = "Message request sent to ${target.otherUser.displayName}!"
+            flashStatus("Message request sent to ${target.otherUser.displayName}!")
           }
         }
         is ApiResult.Error -> {
@@ -318,16 +347,15 @@ fun DiscoverScreen(
     scope.launch {
       boosting = true
       errorMessage = null
-      statusMessage = null
       when (val res = repository.boostProfile()) {
         is ApiResult.Success -> {
-          statusMessage = "Profile boosted for ${wallet.pricing.boostDurationMinutes} minutes!"
+          flashStatus("Profile boosted for ${wallet.pricing.boostDurationMinutes} minutes!")
           onWalletRefresh()
         }
         is ApiResult.Error -> {
           if (res.statusCode == 402 || res.errorCode == "INSUFFICIENT_COINS") {
             insufficientCoinsPrompt =
-              "Boosting your profile costs ${wallet.pricing.boostCoinCost} coins. Top up via Google Play to get seen first!"
+              "Boosting your profile costs ${wallet.pricing.boostCoinCost} coins. Top up your credit to get seen first!"
           } else {
             errorMessage = res.message
           }
@@ -353,7 +381,7 @@ fun DiscoverScreen(
             contentAlignment = Alignment.Center,
           ) {
             Icon(
-              Icons.Filled.Favorite,
+              Icons.Filled.AutoAwesome,
               contentDescription = null,
               tint = Color.White,
               modifier = Modifier.size(16.dp),
@@ -361,35 +389,38 @@ fun DiscoverScreen(
           }
           Spacer(Modifier.width(8.dp))
           Text(
-            "SparkLovo",
+            "Find your Match",
             fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
             color = SparkSlate900,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       },
       actions = {
         Surface(
           shape = RoundedCornerShape(50),
-          color = if (wallet.isBoosted) SparkViolet else Color.White,
+          color = if (wallet.isBoosted) SparkViolet else SparkSurface,
           border = BorderStroke(1.dp, if (wallet.isBoosted) SparkViolet else SparkSlate200),
           modifier = Modifier
             .padding(end = 6.dp)
             .clickable(enabled = !boosting) { triggerBoost() },
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
               Icons.Filled.Bolt,
               contentDescription = "Boost Profile",
               tint = if (wallet.isBoosted) Color.White else SparkViolet,
-              modifier = Modifier.size(16.dp),
+              modifier = Modifier.size(15.dp),
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(3.dp))
             Text(
               if (wallet.isBoosted) "Boosted" else "Boost",
-              fontSize = 12.sp,
+              fontSize = 11.5.sp,
               fontWeight = FontWeight.SemiBold,
               color = if (wallet.isBoosted) Color.White else SparkSlate900,
             )
@@ -401,23 +432,23 @@ fun DiscoverScreen(
           color = SparkPinkSoft,
           border = BorderStroke(1.dp, SparkPink.copy(alpha = 0.25f)),
           modifier = Modifier
-            .padding(end = 8.dp)
+            .padding(end = 4.dp)
             .clickable { onOpenWallet() },
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
               Icons.Filled.MonetizationOn,
-              contentDescription = "Coins",
+              contentDescription = "Credit",
               tint = SparkAmber,
-              modifier = Modifier.size(16.dp),
+              modifier = Modifier.size(15.dp),
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(3.dp))
             Text(
               "${wallet.coinBalance}",
-              fontSize = 12.sp,
+              fontSize = 11.5.sp,
               fontWeight = FontWeight.Bold,
               color = SparkSlate900,
             )
@@ -427,7 +458,7 @@ fun DiscoverScreen(
         IconButton(onClick = onOpenSettings) {
           Icon(
             Icons.Filled.Tune,
-            contentDescription = "Discovery Filters",
+            contentDescription = "Match Preferences",
             tint = SparkSlate500,
           )
         }
@@ -435,7 +466,7 @@ fun DiscoverScreen(
       colors = TopAppBarDefaults.topAppBarColors(containerColor = SparkSurface),
     )
 
-    // Segmented switcher: Discover | Video Call
+    // Segmented switcher: Find your Match | Video Call
     Surface(
       color = SparkSurface,
       modifier = Modifier.fillMaxWidth(),
@@ -449,7 +480,7 @@ fun DiscoverScreen(
           .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
       ) {
-        DiscoverView.entries.forEach { tab ->
+        MatchFeedTab.entries.forEach { tab ->
           val selected = activeView == tab
           Surface(
             shape = RoundedCornerShape(11.dp),
@@ -465,7 +496,7 @@ fun DiscoverScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Icon(
-                imageVector = if (tab == DiscoverView.DECK) Icons.Filled.Explore else Icons.Filled.Videocam,
+                imageVector = if (tab == MatchFeedTab.FIND_MATCH) Icons.Filled.Explore else Icons.Filled.Videocam,
                 contentDescription = null,
                 tint = if (selected) SparkPink else SparkSlate500,
                 modifier = Modifier.size(16.dp),
@@ -476,6 +507,7 @@ fun DiscoverScreen(
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) SparkPink else SparkSlate500,
+                maxLines = 1,
               )
             }
           }
@@ -518,7 +550,7 @@ fun DiscoverScreen(
       }
     }
 
-    if (activeView == DiscoverView.VIDEO_CALL) {
+    if (activeView == MatchFeedTab.VIDEO_CALL) {
       VideoCallListSection(
         users = videoUsers,
         onlineUsers = onlineUsers,
@@ -528,22 +560,29 @@ fun DiscoverScreen(
         onVideoCall = { startDirectVideoCall(it) },
       )
     } else {
-      Box(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        when {
-          loading -> {
+      when {
+        loading -> {
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+          ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
               CircularProgressIndicator(color = SparkPink)
               Spacer(Modifier.height(12.dp))
-              Text("Finding people near you…", color = SparkSlate500, fontSize = 14.sp)
+              Text("Finding matches near you…", color = SparkSlate500, fontSize = 14.sp)
             }
           }
-          candidates.isEmpty() -> {
+        }
+        candidates.isEmpty() -> {
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxWidth()
+              .padding(20.dp),
+            contentAlignment = Alignment.Center,
+          ) {
             Card(
               shape = RoundedCornerShape(24.dp),
               colors = CardDefaults.cardColors(containerColor = SparkSurface),
@@ -564,7 +603,7 @@ fun DiscoverScreen(
                   contentAlignment = Alignment.Center,
                 ) {
                   Icon(
-                    Icons.Filled.Favorite,
+                    Icons.Filled.Explore,
                     contentDescription = null,
                     tint = SparkPink,
                     modifier = Modifier.size(32.dp),
@@ -572,14 +611,14 @@ fun DiscoverScreen(
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                  "No more profiles right now",
+                  "No profiles match your filters",
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.Bold,
                   color = SparkSlate900,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                  "Expand your filters, check back soon, or revisit people in your Liked & Passed tabs to send a message request.",
+                  "Expand your age or distance filters in Settings, or switch to Video Call to meet people right now.",
                   color = SparkSlate500,
                   fontSize = 14.sp,
                   textAlign = TextAlign.Center,
@@ -603,161 +642,69 @@ fun DiscoverScreen(
               }
             }
           }
-          else -> {
-            val topCandidate = candidates.first()
-            val nextCandidate = candidates.getOrNull(1)
-
-            if (nextCandidate != null) {
-              Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = Color.White,
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(horizontal = 8.dp, vertical = 10.dp)
-                  .graphicsLayer {
-                    scaleX = 0.95f
-                    scaleY = 0.95f
-                    alpha = 0.7f
-                  },
+        }
+        else -> {
+          // Top-down vertical scroll feed (no horizontal swipe, no dislike/X button)
+          LazyColumn(
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+          ) {
+            item {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                val nextPhoto = resolveMediaUrl(nextCandidate.photos.firstOrNull())
-                if (nextPhoto != null) {
-                  AsyncImage(
-                    model = nextPhoto,
+                Text(
+                  text = "Scroll down · ${candidates.size} ${if (candidates.size == 1) "profile" else "profiles"}",
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Medium,
+                  color = SparkSlate500,
+                )
+                TextButton(
+                  onClick = { loadCandidates() },
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                  Icon(
+                    Icons.Filled.Refresh,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    tint = SparkPink,
+                    modifier = Modifier.size(15.dp),
                   )
+                  Spacer(Modifier.width(4.dp))
+                  Text("Refresh", color = SparkPink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
               }
             }
 
-            SwipeableCandidateCard(
-              candidate = topCandidate,
-              enabled = !swiping,
-              onSwipe = { type -> performSwipe(topCandidate, type) },
-            )
-          }
-        }
-      }
-
-      // Bottom swipe action buttons: Pass | Message Request | Super Like | Like
-      if (!loading && candidates.isNotEmpty()) {
-        val current = candidates.first()
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-          horizontalArrangement = Arrangement.SpaceEvenly,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          // PASS
-          Surface(
-            shape = CircleShape,
-            color = Color.White,
-            shadowElevation = 4.dp,
-            border = BorderStroke(1.dp, SparkSlate200),
-            modifier = Modifier
-              .size(58.dp)
-              .clickable(enabled = !swiping) { performSwipe(current, "PASS") },
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                Icons.Filled.Close,
-                contentDescription = "Pass",
-                tint = SparkRed,
-                modifier = Modifier.size(28.dp),
-              )
-            }
-          }
-
-          // MESSAGE REQUEST (direct message without waiting for mutual like)
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(
-              shape = CircleShape,
-              color = Color.White,
-              shadowElevation = 4.dp,
-              border = BorderStroke(1.dp, SparkViolet.copy(alpha = 0.35f)),
-              modifier = Modifier
-                .size(52.dp)
-                .clickable(enabled = !swiping) {
-                  messageDraft = ""
-                  messageError = null
-                  messageTarget = MessageRequestTarget(
-                    MatchOtherUserDto(
-                      id = current.userId,
-                      displayName = current.displayName,
-                      city = current.city,
-                      bio = current.bio,
-                      isVerified = current.isVerified,
-                      photo = current.photos.firstOrNull(),
-                    )
+            items(candidates, key = { it.userId }) { candidate ->
+              VerticalMatchCard(
+                candidate = candidate,
+                isOnline = onlineUsers[candidate.userId] == true,
+                busy = busyUserId == candidate.userId,
+                superLikeCost = wallet.pricing.superLikeCoinCost,
+                onLike = { sendLike(candidate, "LIKE") },
+                onSuperLike = { sendLike(candidate, "SUPERLIKE") },
+                onMessageOrChat = {
+                  val other = MatchOtherUserDto(
+                    id = candidate.userId,
+                    displayName = candidate.displayName,
+                    city = candidate.city,
+                    bio = candidate.bio,
+                    isVerified = candidate.isVerified,
+                    photo = candidate.photos.firstOrNull(),
                   )
+                  if (candidate.isMatched && !candidate.conversationId.isNullOrBlank()) {
+                    onOpenChat(candidate.conversationId, other)
+                  } else {
+                    messageDraft = ""
+                    messageError = null
+                    messageTarget = MessageRequestTarget(other)
+                  }
                 },
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  Icons.Filled.ChatBubble,
-                  contentDescription = "Message Request",
-                  tint = SparkViolet,
-                  modifier = Modifier.size(22.dp),
-                )
-              }
-            }
-            Spacer(Modifier.height(3.dp))
-            Text(
-              "Message",
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Medium,
-              color = SparkSlate500,
-            )
-          }
-
-          // SUPER LIKE
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(
-              shape = CircleShape,
-              color = Color.White,
-              shadowElevation = 4.dp,
-              border = BorderStroke(1.dp, SparkSky.copy(alpha = 0.35f)),
-              modifier = Modifier
-                .size(52.dp)
-                .clickable(enabled = !swiping) { performSwipe(current, "SUPERLIKE") },
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  Icons.Filled.Star,
-                  contentDescription = "Super Like",
-                  tint = SparkSky,
-                  modifier = Modifier.size(24.dp),
-                )
-              }
-            }
-            Spacer(Modifier.height(3.dp))
-            Text(
-              "${wallet.pricing.superLikeCoinCost} coins",
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Medium,
-              color = SparkSlate500,
-            )
-          }
-
-          // LIKE
-          Surface(
-            shape = CircleShape,
-            color = SparkPink,
-            shadowElevation = 6.dp,
-            modifier = Modifier
-              .size(58.dp)
-              .clickable(enabled = !swiping) { performSwipe(current, "LIKE") },
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                Icons.Filled.Favorite,
-                contentDescription = "Like",
-                tint = Color.White,
-                modifier = Modifier.size(28.dp),
               )
             }
           }
@@ -829,7 +776,7 @@ fun DiscoverScreen(
       icon = {
         Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = SparkAmber)
       },
-      title = { Text("More Coins Needed", fontWeight = FontWeight.Bold) },
+      title = { Text("More Credit Needed", fontWeight = FontWeight.Bold) },
       text = { Text(insufficientCoinsPrompt!!) },
       confirmButton = {
         Button(
@@ -839,7 +786,7 @@ fun DiscoverScreen(
           },
           colors = ButtonDefaults.buttonColors(containerColor = SparkPink),
         ) {
-          Text("Open Wallet")
+          Text("Open Credit")
         }
       },
       dismissButton = {
@@ -920,10 +867,402 @@ fun DiscoverScreen(
       },
       dismissButton = {
         TextButton(onClick = { matchCelebration = null }) {
-          Text("Keep Swiping")
+          Text("Keep browsing")
         }
       },
     )
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VerticalMatchCard(
+  candidate: CandidateDto,
+  isOnline: Boolean,
+  busy: Boolean,
+  superLikeCost: Int,
+  onLike: () -> Unit,
+  onSuperLike: () -> Unit,
+  onMessageOrChat: () -> Unit,
+) {
+  var photoIndex by remember(candidate.userId) { mutableIntStateOf(0) }
+  val photos = candidate.photos
+  val currentPhotoUrl = resolveMediaUrl(photos.getOrNull(photoIndex))
+  val swipeStatus = candidate.mySwipeType ?: candidate.likedType
+  val hasPreviouslyInteracted = !swipeStatus.isNullOrBlank()
+
+  Card(
+    shape = RoundedCornerShape(24.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+    colors = CardDefaults.cardColors(containerColor = SparkSurface),
+    border = BorderStroke(1.dp, SparkSlate200),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      // Photo showcase with tap-left/right carousel & status badges
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(410.dp)
+          .background(Color(0xFF14171D)),
+      ) {
+        if (currentPhotoUrl != null) {
+          AsyncImage(
+            model = currentPhotoUrl,
+            contentDescription = candidate.displayName,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
+        } else {
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(Brush.verticalGradient(listOf(SparkPink, SparkRose))),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              Icons.Filled.Person,
+              contentDescription = null,
+              tint = Color.White.copy(alpha = 0.75f),
+              modifier = Modifier.size(92.dp),
+            )
+          }
+        }
+
+        if (photos.size > 1) {
+          Row(modifier = Modifier.fillMaxSize()) {
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clickable {
+                  photoIndex = if (photoIndex > 0) photoIndex - 1 else photos.lastIndex
+                },
+            )
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clickable {
+                  photoIndex = (photoIndex + 1) % photos.size
+                },
+            )
+          }
+
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 10.dp)
+              .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            photos.forEachIndexed { idx, _ ->
+              Box(
+                modifier = Modifier
+                  .weight(1f)
+                  .height(3.5.dp)
+                  .clip(RoundedCornerShape(50))
+                  .background(
+                    if (idx == photoIndex) Color.White else Color.White.copy(alpha = 0.35f)
+                  ),
+              )
+            }
+          }
+        }
+
+        // Top badges: Online, Boosted, and Previous Interaction Status (Liked / Super Liked / Passed / Matched)
+        FlowRow(
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(top = 22.dp, start = 14.dp, end = 14.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (isOnline) {
+            Surface(shape = RoundedCornerShape(50), color = SparkGreen.copy(alpha = 0.94f)) {
+              Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                )
+                Text("Online", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+
+          if (candidate.isBoosted) {
+            Surface(shape = RoundedCornerShape(50), color = SparkViolet.copy(alpha = 0.94f)) {
+              Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+              ) {
+                Icon(Icons.Filled.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                Text("Spotlight", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+
+          when {
+            candidate.isMatched -> {
+              Surface(shape = RoundedCornerShape(50), color = SparkEmerald.copy(alpha = 0.95f)) {
+                Text(
+                  text = "Matched",
+                  color = Color(0xFF052E16),
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+              }
+            }
+            swipeStatus == "SUPERLIKE" -> {
+              Surface(shape = RoundedCornerShape(50), color = SparkSky.copy(alpha = 0.94f)) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(Icons.Filled.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                  Text("You Super Liked", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+            swipeStatus == "LIKE" -> {
+              Surface(shape = RoundedCornerShape(50), color = SparkPink.copy(alpha = 0.94f)) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(Icons.Filled.ThumbUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                  Text("You Liked", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+            swipeStatus == "PASS" -> {
+              Surface(shape = RoundedCornerShape(50), color = Color(0xD91E293B)) {
+                Text(
+                  text = "Previously Passed",
+                  color = Color.White,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+              }
+            }
+          }
+        }
+
+        // Bottom Name / Location gradient
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .align(Alignment.BottomCenter)
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(
+                  Color.Transparent,
+                  Color.Black.copy(alpha = 0.55f),
+                  Color.Black.copy(alpha = 0.88f),
+                ),
+              )
+            )
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                "${candidate.displayName}, ${candidate.age}",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (candidate.isVerified) {
+                Icon(
+                  Icons.Filled.Verified,
+                  contentDescription = "Verified",
+                  tint = SparkSky,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+            }
+
+            val locationText = buildList {
+              candidate.city?.takeIf { it.isNotBlank() }?.let { add(it) }
+              candidate.distanceKm?.let { add("$it km away") }
+            }.joinToString(" · ")
+
+            if (locationText.isNotBlank()) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                  Icons.Filled.LocationOn,
+                  contentDescription = null,
+                  tint = Color.White.copy(alpha = 0.88f),
+                  modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                  locationText,
+                  color = Color.White.copy(alpha = 0.92f),
+                  fontSize = 13.sp,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Profile Bio, Interests & Prominent Action Row
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        if (!candidate.bio.isNullOrBlank()) {
+          Text(
+            candidate.bio,
+            color = SparkSlate900,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        if (candidate.interests.isNotEmpty()) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            candidate.interests.take(6).forEach { tag ->
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = SparkSlate100,
+              ) {
+                Text(
+                  tag,
+                  color = SparkSlate900,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Medium,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+              }
+            }
+          }
+        }
+
+        // Action Row: Prominent LIKE button (ThumbUp + "Like" / "Like Again") + Super Like + Message/Chat
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Button(
+            onClick = onLike,
+            enabled = !busy,
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = SparkPink),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            if (busy) {
+              CircularProgressIndicator(
+                color = Color.White,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp),
+              )
+            } else {
+              Icon(
+                Icons.Filled.ThumbUp,
+                contentDescription = "Like",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = if (hasPreviouslyInteracted) "Like Again" else "Like",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+              )
+            }
+          }
+
+          // Super Like button
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = SparkSky.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, SparkSky.copy(alpha = 0.35f)),
+            modifier = Modifier
+              .height(48.dp)
+              .clickable(enabled = !busy) { onSuperLike() },
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(
+                Icons.Filled.Star,
+                contentDescription = "Super Like",
+                tint = SparkSky,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = "$superLikeCost",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = SparkSky,
+              )
+            }
+          }
+
+          // Direct Message / Chat button
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (candidate.isMatched) SparkGreen.copy(alpha = 0.12f) else SparkViolet.copy(alpha = 0.12f),
+            border = BorderStroke(
+              1.dp,
+              if (candidate.isMatched) SparkGreen.copy(alpha = 0.35f) else SparkViolet.copy(alpha = 0.35f),
+            ),
+            modifier = Modifier
+              .height(48.dp)
+              .clickable { onMessageOrChat() },
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(
+                Icons.Filled.ChatBubble,
+                contentDescription = if (candidate.isMatched) "Chat" else "Message",
+                tint = if (candidate.isMatched) SparkGreen else SparkViolet,
+                modifier = Modifier.size(17.dp),
+              )
+              Text(
+                text = if (candidate.isMatched) "Chat" else "Msg",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (candidate.isMatched) SparkGreen else SparkViolet,
+              )
+            }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -987,7 +1326,7 @@ private fun VideoCallListSection(
             color = SparkSlate900,
           )
           Text(
-            text = "Check back shortly or swipe in Discover to meet more people.",
+            text = "Check back shortly or browse Find your Match to meet more people.",
             fontSize = 13.sp,
             color = SparkSlate500,
             textAlign = TextAlign.Center,
@@ -1146,352 +1485,5 @@ private fun VideoCallListSection(
         }
       }
     }
-  }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SwipeableCandidateCard(
-  candidate: CandidateDto,
-  enabled: Boolean,
-  onSwipe: (String) -> Unit,
-) {
-  var photoIndex by remember(candidate.userId) { mutableIntStateOf(0) }
-  var dragX by remember(candidate.userId) { mutableFloatStateOf(0f) }
-  var dragY by remember(candidate.userId) { mutableFloatStateOf(0f) }
-
-  val animatedX by animateFloatAsState(
-    targetValue = dragX,
-    animationSpec = spring(stiffness = 450f, dampingRatio = 0.8f),
-    label = "cardDragX",
-  )
-  val animatedY by animateFloatAsState(
-    targetValue = dragY,
-    animationSpec = spring(stiffness = 450f, dampingRatio = 0.8f),
-    label = "cardDragY",
-  )
-
-  val photos = candidate.photos
-  val currentPhotoUrl = resolveMediaUrl(photos.getOrNull(photoIndex))
-
-  Card(
-    shape = RoundedCornerShape(26.dp),
-    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-    colors = CardDefaults.cardColors(containerColor = Color(0xFF14171D)),
-    modifier = Modifier
-      .fillMaxSize()
-      .graphicsLayer {
-        translationX = animatedX
-        translationY = animatedY
-        rotationZ = (animatedX / 28f).coerceIn(-16f, 16f)
-      }
-      .pointerInput(candidate.userId, enabled) {
-        if (!enabled) return@pointerInput
-        detectDragGestures(
-          onDragEnd = {
-            val thresholdX = 220f
-            val thresholdY = -220f
-            when {
-              dragX > thresholdX -> onSwipe("LIKE")
-              dragX < -thresholdX -> onSwipe("PASS")
-              dragY < thresholdY && abs(dragX) < 160f -> onSwipe("SUPERLIKE")
-            }
-            dragX = 0f
-            dragY = 0f
-          },
-          onDragCancel = {
-            dragX = 0f
-            dragY = 0f
-          },
-          onDrag = { change, dragAmount ->
-            change.consume()
-            dragX += dragAmount.x
-            dragY += dragAmount.y
-          },
-        )
-      },
-  ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-      if (currentPhotoUrl != null) {
-        AsyncImage(
-          model = currentPhotoUrl,
-          contentDescription = candidate.displayName,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize(),
-        )
-      } else {
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(SparkPink, SparkRose))),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            Icons.Filled.Person,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.7f),
-            modifier = Modifier.size(96.dp),
-          )
-        }
-      }
-
-      if (photos.size > 1) {
-        Row(modifier = Modifier.fillMaxSize()) {
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxHeight()
-              .clickable {
-                photoIndex = if (photoIndex > 0) photoIndex - 1 else photos.lastIndex
-              },
-          )
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxHeight()
-              .clickable {
-                photoIndex = (photoIndex + 1) % photos.size
-              },
-          )
-        }
-      }
-
-      if (photos.size > 1) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .align(Alignment.TopCenter),
-          horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-          photos.forEachIndexed { idx, _ ->
-            Box(
-              modifier = Modifier
-                .weight(1f)
-                .height(3.5.dp)
-                .clip(RoundedCornerShape(50))
-                .background(
-                  if (idx == photoIndex) Color.White else Color.White.copy(alpha = 0.35f)
-                ),
-            )
-          }
-        }
-      }
-
-      if (candidate.previouslyLiked) {
-        Surface(
-          shape = RoundedCornerShape(50),
-          color = SparkPink.copy(alpha = 0.9f),
-          modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(top = 24.dp, start = 14.dp),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Icon(
-              Icons.Filled.Favorite,
-              contentDescription = null,
-              tint = Color.White,
-              modifier = Modifier.size(12.dp),
-            )
-            Text(
-              text = if (candidate.likedType == "SUPERLIKE") "Super Liked" else "Liked",
-              color = Color.White,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Bold,
-            )
-          }
-        }
-      }
-
-      val likeAlpha = ((animatedX - 40f) / 160f).coerceIn(0f, 1f)
-      val nopeAlpha = ((-animatedX - 40f) / 160f).coerceIn(0f, 1f)
-      val superAlpha = ((-animatedY - 60f) / 160f).coerceIn(0f, 1f)
-
-      if (likeAlpha > 0.05f) {
-        SwipeStamp(
-          label = "LIKE",
-          color = SparkGreen,
-          alpha = likeAlpha,
-          rotation = -14f,
-          modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(top = 42.dp, start = 22.dp),
-        )
-      }
-      if (nopeAlpha > 0.05f) {
-        SwipeStamp(
-          label = "NOPE",
-          color = SparkRed,
-          alpha = nopeAlpha,
-          rotation = 14f,
-          modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(top = 42.dp, end = 22.dp),
-        )
-      }
-      if (superAlpha > 0.05f && likeAlpha < 0.3f && nopeAlpha < 0.3f) {
-        SwipeStamp(
-          label = "SUPER LIKE",
-          color = SparkSky,
-          alpha = superAlpha,
-          rotation = 0f,
-          modifier = Modifier
-            .align(Alignment.Center)
-            .padding(bottom = 80.dp),
-        )
-      }
-
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .align(Alignment.BottomCenter)
-          .background(
-            Brush.verticalGradient(
-              colors = listOf(
-                Color.Transparent,
-                Color.Black.copy(alpha = 0.55f),
-                Color.Black.copy(alpha = 0.88f),
-              ),
-            )
-          )
-          .padding(horizontal = 20.dp, vertical = 20.dp),
-      ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          if (candidate.isBoosted) {
-            Surface(
-              shape = RoundedCornerShape(50),
-              color = SparkViolet,
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Icon(
-                  Icons.Filled.Bolt,
-                  contentDescription = null,
-                  tint = Color.White,
-                  modifier = Modifier.size(13.dp),
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                  "Spotlight",
-                  color = Color.White,
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                )
-              }
-            }
-          }
-
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Text(
-              "${candidate.displayName}, ${candidate.age}",
-              color = Color.White,
-              fontSize = 26.sp,
-              fontWeight = FontWeight.ExtraBold,
-            )
-            if (candidate.isVerified) {
-              Icon(
-                Icons.Filled.Verified,
-                contentDescription = "Verified",
-                tint = SparkSky,
-                modifier = Modifier.size(22.dp),
-              )
-            }
-          }
-
-          val locationText = buildList {
-            candidate.city?.takeIf { it.isNotBlank() }?.let { add(it) }
-            candidate.distanceKm?.let { add("$it km away") }
-          }.joinToString(" · ")
-
-          if (locationText.isNotBlank()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                Icons.Filled.LocationOn,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.size(15.dp),
-              )
-              Spacer(Modifier.width(4.dp))
-              Text(
-                locationText,
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 14.sp,
-              )
-            }
-          }
-
-          if (!candidate.bio.isNullOrBlank()) {
-            Text(
-              candidate.bio,
-              color = Color.White.copy(alpha = 0.9f),
-              fontSize = 14.sp,
-              maxLines = 3,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-
-          if (candidate.interests.isNotEmpty()) {
-            Spacer(Modifier.height(2.dp))
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              candidate.interests.take(5).forEach { tag ->
-                Surface(
-                  shape = RoundedCornerShape(50),
-                  color = Color.White.copy(alpha = 0.18f),
-                  border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                ) {
-                  Text(
-                    tag,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun SwipeStamp(
-  label: String,
-  color: Color,
-  alpha: Float,
-  rotation: Float,
-  modifier: Modifier = Modifier,
-) {
-  Surface(
-    shape = RoundedCornerShape(10.dp),
-    color = Color.Black.copy(alpha = 0.25f * alpha),
-    border = BorderStroke(3.dp, color.copy(alpha = alpha)),
-    modifier = modifier.graphicsLayer {
-      this.alpha = alpha
-      rotationZ = rotation
-    },
-  ) {
-    Text(
-      label,
-      color = color,
-      fontSize = 24.sp,
-      fontWeight = FontWeight.ExtraBold,
-      letterSpacing = 2.sp,
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-    )
   }
 }

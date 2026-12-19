@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sparklovo.app",
+      "sha256_cert_fingerprints": [
+        "42:E0:DC:03:94:C9:68:D3:A1:29:BA:ED:8B:7F:E9:31:A2:24:8F:76:2C:33:49:B5:D8:1F:93:9E:04:EE:B9:79",
+        "64:84:97:72:53:57:71:02:62:2A:FE:7A:59:2D:8A:E6:A1:89:FB:A9:6C:88:CF:BD:D2:70:78:BC:17:0C:26:BA"
+      ]
+    }
+  }
+]

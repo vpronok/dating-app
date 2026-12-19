@@ -35,6 +35,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- Verified Android App Links for email confirmation (opens SparkLovo directly from email) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="sparklovo.com" android:pathPrefix="/verify-email" />
+                <data android:scheme="https" android:host="www.sparklovo.com" android:pathPrefix="/verify-email" />
+            </intent-filter>
+
+            <!-- Custom deep link scheme for immediate browser-to-app handoff -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="sparklovo" />
+            </intent-filter>
         </activity>
 
         <provider

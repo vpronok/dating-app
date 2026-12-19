@@ -41,6 +41,25 @@ data class EmailOnlyRequest(
 )
 
 @Serializable
+data class VerifyEmailRequest(
+  val email: String,
+  val token: String,
+)
+
+@Serializable
+data class VerifyEmailChangeRequest(
+  val token: String,
+)
+
+@Serializable
+data class VerifyEmailResponse(
+  val ok: Boolean = false,
+  val alreadyVerified: Boolean = false,
+  val message: String? = null,
+  val error: String? = null,
+)
+
+@Serializable
 data class AuthUserDto(
   val id: String,
   val email: String,
@@ -239,8 +258,11 @@ data class CandidateDto(
   val interests: List<String> = emptyList(),
   val isVerified: Boolean = false,
   val isBoosted: Boolean = false,
+  val mySwipeType: String? = null, // LIKE, SUPERLIKE, PASS, or null
   val previouslyLiked: Boolean = false,
   val likedType: String? = null,
+  val isMatched: Boolean = false,
+  val conversationId: String? = null,
   val photos: List<String> = emptyList(),
   val distanceKm: Int? = null,
 )

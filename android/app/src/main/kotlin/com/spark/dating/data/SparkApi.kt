@@ -30,6 +30,12 @@ interface SparkApi {
   @POST("/api/auth/resend-verification")
   suspend fun resendVerification(@Body body: EmailOnlyRequest): Response<OkResponse>
 
+  @POST("/api/auth/verify-email")
+  suspend fun verifyEmail(@Body body: VerifyEmailRequest): Response<VerifyEmailResponse>
+
+  @POST("/api/auth/verify-email-change")
+  suspend fun verifyEmailChange(@Body body: VerifyEmailChangeRequest): Response<VerifyEmailResponse>
+
   @POST("/api/auth/forgot-password")
   suspend fun forgotPassword(@Body body: EmailOnlyRequest): Response<OkResponse>
 

@@ -3,7 +3,13 @@
 import { Suspense, useEffect, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { AlertCircle, CheckCircle2, Heart, Loader2, Mail } from "lucide-react"
+import { AlertCircle, CheckCircle2, Heart, Loader2, Mail, Smartphone } from "lucide-react"
+
+function buildAndroidAppUrl(email: string) {
+  const qs = new URLSearchParams({ type: "signup", ...(email ? { email } : {}) }).toString()
+  const fallback = encodeURIComponent(`https://sparklovo.com/login${email ? `?email=${encodeURIComponent(email)}` : ""}`)
+  return `intent://verified?${qs}#Intent;scheme=sparklovo;package=com.sparklovo.app;S.browser_fallback_url=${fallback};end`
+}
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams()
@@ -18,8 +24,15 @@ function VerifyEmailContent() {
       ? "Confirming your email address…"
       : "This verification link is incomplete or invalid."
   )
+  const [isAndroidMobile, setIsAndroidMobile] = useState(false)
   const [resending, setResending] = useState(false)
   const [resentMsg, setResentMsg] = useState("")
+
+  useEffect(() => {
+    if (typeof navigator !== "undefined") {
+      setIsAndroidMobile(/Android/i.test(navigator.userAgent))
+    }
+  }, [])
 
   useEffect(() => {
     if (!email || !token) return
@@ -41,6 +54,13 @@ function VerifyEmailContent() {
               ? "Your email is already confirmed. You can log in to SparkLovo anytime."
               : "Your email is confirmed! Welcome to SparkLovo — log in to complete your profile and start matching."
           )
+          // Automatically hand off back to the installed SparkLovo Android app on Android phones
+          if (typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent)) {
+            const schemeUrl = `sparklovo://verified?type=signup&email=${encodeURIComponent(email)}`
+            window.setTimeout(() => {
+              window.location.href = schemeUrl
+            }, 350)
+          }
         } else {
           setStatus("error")
           setMessage(
@@ -104,12 +124,27 @@ function VerifyEmailContent() {
           <h2 className="text-lg font-bold text-slate-900">Email verified!</h2>
           <p className="text-sm text-slate-600">{message}</p>
         </div>
-        <Link
-          href="/login"
-          className="inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 py-3 text-sm font-semibold text-white shadow-sm transition hover:from-pink-600 hover:to-rose-600"
-        >
-          Log in to SparkLovo
-        </Link>
+        <div className="space-y-2.5">
+          {isAndroidMobile && (
+            <a
+              href={buildAndroidAppUrl(email)}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 py-3 text-sm font-semibold text-white shadow-sm transition hover:from-pink-600 hover:to-rose-600"
+            >
+              <Smartphone className="h-4 w-4" />
+              <span>Open SparkLovo App</span>
+            </a>
+          )}
+          <Link
+            href="/login"
+            className={`inline-flex w-full items-center justify-center rounded-xl py-3 text-sm font-semibold transition ${
+              isAndroidMobile
+                ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                : "bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-sm hover:from-pink-600 hover:to-rose-600"
+            }`}
+          >
+            {isAndroidMobile ? "Continue in Browser" : "Log in to SparkLovo"}
+          </Link>
+        </div>
       </div>
     )
   }

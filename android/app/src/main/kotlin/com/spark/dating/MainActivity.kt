@@ -45,6 +45,46 @@ class MainActivity : ComponentActivity() {
   private fun handleNotificationIntent(intent: Intent?) {
     if (intent == null) return
     val container = (application as SparkApplication).container
+
+    // 1. Handle email verification App Links (https://sparklovo.com/verify-email...) and sparklovo:// deep links
+    val uri = intent.data
+    if (uri != null) {
+      val scheme = uri.scheme.orEmpty().lowercase()
+      val host = uri.host.orEmpty().lowercase()
+      val path = uri.path.orEmpty().lowercase()
+      val isHttpsVerify = (scheme == "https" || scheme == "http") &&
+        (host == "sparklovo.com" || host == "www.sparklovo.com")
+
+      when {
+        (isHttpsVerify && path == "/verify-email-change") ||
+          (scheme == "sparklovo" && host == "verify-email-change") -> {
+          val token = uri.getQueryParameter("token").orEmpty()
+          if (token.isNotBlank()) {
+            container.pendingDeepLink.value = DeepLinkEvent.VerifyEmailChange(token)
+          }
+          intent.data = null
+          return
+        }
+        (isHttpsVerify && path == "/verify-email") ||
+          (scheme == "sparklovo" && host == "verify-email") -> {
+          val email = uri.getQueryParameter("email").orEmpty()
+          val token = uri.getQueryParameter("token").orEmpty()
+          if (email.isNotBlank() && token.isNotBlank()) {
+            container.pendingDeepLink.value = DeepLinkEvent.VerifyEmail(email, token)
+          }
+          intent.data = null
+          return
+        }
+        scheme == "sparklovo" && host == "verified" -> {
+          val type = uri.getQueryParameter("type") ?: "signup"
+          val email = uri.getQueryParameter("email")
+          container.pendingDeepLink.value = DeepLinkEvent.VerifiedNotice(type, email)
+          intent.data = null
+          return
+        }
+      }
+    }
+
     val fcmType = intent.getStringExtra("type")
     val isIncomingCall =
       intent.getBooleanExtra(PushNotificationHelper.EXTRA_INCOMING_CALL, false) ||

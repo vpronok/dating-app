@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spark.dating.AppContainer
+import com.spark.dating.DeepLinkEvent
 import com.spark.dating.MainActivity
 import com.spark.dating.data.ApiResult
 import com.spark.dating.data.IncomingCallEvent
@@ -63,6 +64,7 @@ import com.spark.dating.ui.call.IncomingCallOverlay
 import com.spark.dating.ui.chat.ChatScreen
 import com.spark.dating.ui.discover.DiscoverScreen
 import com.spark.dating.ui.matches.MatchesScreen
+import com.spark.dating.ui.profile.ProfileOnboardingScreen
 import com.spark.dating.ui.profile.ProfileScreen
 import com.spark.dating.ui.settings.SettingsScreen
 import com.spark.dating.ui.theme.SparkBg
@@ -74,7 +76,7 @@ import com.spark.dating.ui.wallet.WalletScreen
 import kotlinx.coroutines.launch
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
-  DISCOVER("Discover", Icons.Filled.Explore),
+  DISCOVER("Match", Icons.Filled.Explore),
   MATCHES("Matches", Icons.Filled.ChatBubble),
   WALLET("Credit", Icons.Filled.AccountBalanceWallet),
   PROFILE("Profile", Icons.Filled.Person),
@@ -123,9 +125,7 @@ fun SparkApp(container: AppContainer) {
           me = res.data
           if (!initialTabResolved) {
             initialTabResolved = true
-            if (res.data.profile == null) {
-              selectedTab = MainTab.PROFILE
-            }
+            selectedTab = MainTab.DISCOVER
           }
         }
         is ApiResult.Error -> {
@@ -252,6 +252,80 @@ fun SparkApp(container: AppContainer) {
   // Bootstrap when auth state transitions to logged in
   val isLoggedIn = sessionState?.isLoggedIn == true
   val pendingNotificationConvoId by container.pendingNotificationConvoId.collectAsState()
+  val pendingDeepLink by container.pendingDeepLink.collectAsState()
+
+  var authPrefillEmail by remember { mutableStateOf<String?>(null) }
+  var authVerificationNotice by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+  var deepLinkNoticeDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+  // Handle email confirmation App Links (https://sparklovo.com/verify-email...) and sparklovo:// deep links
+  LaunchedEffect(pendingDeepLink, isLoggedIn) {
+    val event = pendingDeepLink ?: return@LaunchedEffect
+    container.pendingDeepLink.value = null
+    when (event) {
+      is DeepLinkEvent.VerifyEmail -> {
+        authPrefillEmail = event.email
+        when (val res = repository.verifyEmail(event.email, event.token)) {
+          is ApiResult.Success -> {
+            val msg = if (res.data.alreadyVerified) {
+              "Your email is already verified. Log in to continue!"
+            } else {
+              "Your email is confirmed! Log in to complete your profile and find your match."
+            }
+            if (isLoggedIn) {
+              deepLinkNoticeDialog = "Email Verified" to msg
+              refreshMe()
+            } else {
+              authVerificationNotice = true to msg
+            }
+          }
+          is ApiResult.Error -> {
+            if (isLoggedIn) {
+              deepLinkNoticeDialog = "Verification Failed" to res.message
+            } else {
+              authVerificationNotice = false to res.message
+            }
+          }
+        }
+      }
+      is DeepLinkEvent.VerifyEmailChange -> {
+        when (val res = repository.verifyEmailChange(event.token)) {
+          is ApiResult.Success -> {
+            val msg = res.data.message ?: "Your new email address has been verified and updated!"
+            if (isLoggedIn) {
+              deepLinkNoticeDialog = "Email Updated" to msg
+              refreshMe()
+            } else {
+              authVerificationNotice = true to msg
+            }
+          }
+          is ApiResult.Error -> {
+            if (isLoggedIn) {
+              deepLinkNoticeDialog = "Confirmation Failed" to res.message
+            } else {
+              authVerificationNotice = false to res.message
+            }
+          }
+        }
+      }
+      is DeepLinkEvent.VerifiedNotice -> {
+        if (!event.email.isNullOrBlank()) {
+          authPrefillEmail = event.email
+        }
+        val msg = if (event.type == "email-change") {
+          "Your new email address has been verified and updated!"
+        } else {
+          "Your email is confirmed! Log in to complete your profile and find your match."
+        }
+        if (isLoggedIn) {
+          deepLinkNoticeDialog = "Email Verified" to msg
+          refreshMe()
+        } else {
+          authVerificationNotice = true to msg
+        }
+      }
+    }
+  }
 
   LaunchedEffect(isLoggedIn, pendingNotificationConvoId) {
     val targetConvoId = pendingNotificationConvoId
@@ -306,7 +380,11 @@ fun SparkApp(container: AppContainer) {
   if (!isLoggedIn) {
     AuthScreen(
       repository = repository,
+      initialEmail = authPrefillEmail,
+      verificationNotice = authVerificationNotice,
+      onClearVerificationNotice = { authVerificationNotice = null },
       onAuthenticated = {
+        authVerificationNotice = null
         selectedTab = MainTab.DISCOVER
         refreshMe()
       },
@@ -333,8 +411,8 @@ fun SparkApp(container: AppContainer) {
   val currentUserId = me?.user?.id ?: sessionState?.userId.orEmpty()
   val wallet = me?.wallet ?: WalletSummaryDto()
 
-  // Mandatory onboarding gate: users must complete their full profile
-  // (including Country and City) before accessing Discover, Video Call, Matches, Chat, Credit, or Settings.
+  // Mandatory Typeform-style step-by-step onboarding for first-time users
+  // (automatically redirects straight to Find your Match once finished!)
   val profileComplete = me?.profile?.let { p ->
     p.displayName.isNotBlank() &&
       p.birthDate.isNotBlank() &&
@@ -344,15 +422,13 @@ fun SparkApp(container: AppContainer) {
   } == true
 
   if (me != null && !profileComplete) {
-    ProfileScreen(
+    ProfileOnboardingScreen(
       repository = repository,
       initialProfile = me?.profile,
-      initialVerification = me?.latestVerification,
-      accountEmail = me?.user?.email.orEmpty(),
-      initialPendingEmail = me?.user?.pendingEmail,
-      isOnboarding = true,
-      onProfileUpdated = { refreshMe() },
-      onOpenSettings = {},
+      onCompleted = {
+        selectedTab = MainTab.DISCOVER
+        refreshMe()
+      },
       onSignOut = {
         scope.launch {
           repository.logout()
@@ -362,6 +438,22 @@ fun SparkApp(container: AppContainer) {
       },
     )
     return
+  }
+
+  deepLinkNoticeDialog?.let { (title, body) ->
+    AlertDialog(
+      onDismissRequest = { deepLinkNoticeDialog = null },
+      title = { Text(title, fontWeight = FontWeight.Bold) },
+      text = { Text(body) },
+      confirmButton = {
+        Button(
+          onClick = { deepLinkNoticeDialog = null },
+          colors = ButtonDefaults.buttonColors(containerColor = SparkPink),
+        ) {
+          Text("OK")
+        }
+      },
+    )
   }
 
   // Full-screen active Voice/Video Call overlay (takes priority over all screens)

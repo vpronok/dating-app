@@ -3,13 +3,20 @@
 import { Suspense, useEffect, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { CheckCircle2, Heart, Loader2, XCircle } from "lucide-react"
+import { CheckCircle2, Heart, Loader2, Smartphone, XCircle } from "lucide-react"
 
 function VerifyEmailChangeContent() {
   const searchParams = useSearchParams()
   const token = searchParams.get("token")
   const [state, setState] = useState<"loading" | "success" | "error">("loading")
   const [message, setMessage] = useState("Confirming your new email address…")
+  const [isAndroidMobile, setIsAndroidMobile] = useState(false)
+
+  useEffect(() => {
+    if (typeof navigator !== "undefined") {
+      setIsAndroidMobile(/Android/i.test(navigator.userAgent))
+    }
+  }, [])
 
   useEffect(() => {
     if (!token) {
@@ -31,6 +38,11 @@ function VerifyEmailChangeContent() {
           setMessage(
             data.message ?? "Your email address has been verified and updated!"
           )
+          if (typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent)) {
+            window.setTimeout(() => {
+              window.location.href = "sparklovo://verified?type=email-change"
+            }, 350)
+          }
         } else {
           setState("error")
           setMessage(data.error ?? "Could not confirm your new email address.")
@@ -69,19 +81,30 @@ function VerifyEmailChangeContent() {
             <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-500" />
             <h1 className="text-xl font-bold text-slate-900">Email Updated!</h1>
             <p className="text-sm text-slate-600">{message}</p>
-            <div className="pt-3 flex justify-center gap-3">
-              <Link
-                href="/profile"
-                className="rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:from-pink-600 hover:to-rose-600"
-              >
-                Back to Profile
-              </Link>
-              <Link
-                href="/login"
-                className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Sign In
-              </Link>
+            <div className="pt-3 flex flex-col gap-2.5">
+              {isAndroidMobile && (
+                <a
+                  href="intent://verified?type=email-change#Intent;scheme=sparklovo;package=com.sparklovo.app;S.browser_fallback_url=https%3A%2F%2Fsparklovo.com%2Fprofile;end"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:from-pink-600 hover:to-rose-600"
+                >
+                  <Smartphone className="h-4 w-4" />
+                  <span>Open SparkLovo App</span>
+                </a>
+              )}
+              <div className="flex justify-center gap-3">
+                <Link
+                  href="/profile"
+                  className="rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:from-pink-600 hover:to-rose-600"
+                >
+                  Back to Profile
+                </Link>
+                <Link
+                  href="/login"
+                  className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Sign In
+                </Link>
+              </div>
             </div>
           </div>
         )}

@@ -35,7 +35,7 @@ export default async function DiscoverPage() {
   return (
     <div className="min-h-dvh bg-gradient-to-b from-rose-50/50 via-slate-50 to-slate-100/80 text-slate-900">
       <AppNav isAdmin={isAdmin} />
-      <main className="mx-auto flex max-w-lg flex-col items-center px-4 py-5 sm:py-8">
+      <main className="mx-auto flex max-w-lg flex-col items-center px-4 pb-24 pt-4 sm:py-8 md:pb-10">
         <SwipeDeck initialWallet={initialWallet} />
       </main>
     </div>

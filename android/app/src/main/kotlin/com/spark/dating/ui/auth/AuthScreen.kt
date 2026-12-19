@@ -80,13 +80,16 @@ import kotlinx.coroutines.launch
 @Composable
 fun AuthScreen(
   repository: SparkRepository,
+  initialEmail: String? = null,
+  verificationNotice: Pair<Boolean, String>? = null,
+  onClearVerificationNotice: () -> Unit = {},
   onAuthenticated: () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
   val uriHandler = LocalUriHandler.current
 
   var isSignUp by remember { mutableStateOf(false) }
-  var email by remember { mutableStateOf("") }
+  var email by remember { mutableStateOf(initialEmail.orEmpty()) }
   var password by remember { mutableStateOf("") }
   var showPassword by remember { mutableStateOf(false) }
   var loading by remember { mutableStateOf(false) }
@@ -95,6 +98,20 @@ fun AuthScreen(
   var pendingVerificationEmail by remember { mutableStateOf<String?>(null) }
   var resending by remember { mutableStateOf(false) }
   var resendNote by remember { mutableStateOf<String?>(null) }
+
+  androidx.compose.runtime.LaunchedEffect(initialEmail, verificationNotice) {
+    if (!initialEmail.isNullOrBlank()) {
+      email = initialEmail
+      isSignUp = false
+      pendingVerificationEmail = null
+    }
+    if (verificationNotice != null) {
+      isSignUp = false
+      pendingVerificationEmail = null
+      needsVerification = false
+      error = null
+    }
+  }
 
   // Forgot password dialog state
   var showForgotDialog by remember { mutableStateOf(false) }
@@ -113,6 +130,7 @@ fun AuthScreen(
     error = null
     needsVerification = false
     resendNote = null
+    onClearVerificationNotice()
     loading = true
     scope.launch {
       val result = if (isSignUp) {
@@ -300,6 +318,38 @@ fun AuthScreen(
               style = MaterialTheme.typography.bodyMedium.copy(color = SparkSlate500),
               textAlign = TextAlign.Center,
             )
+
+            if (verificationNotice != null) {
+              val (ok, noticeMsg) = verificationNotice
+              Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = if (ok) SparkGreen.copy(alpha = 0.12f) else SparkRed.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                  1.dp,
+                  if (ok) SparkGreen.copy(alpha = 0.35f) else SparkRed.copy(alpha = 0.3f),
+                ),
+              ) {
+                Row(
+                  modifier = Modifier.padding(12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = if (ok) SparkGreen else SparkRed,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Text(
+                    text = noticeMsg,
+                    color = if (ok) SparkGreen else SparkRed,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f),
+                  )
+                }
+              }
+            }
 
             if (error != null) {
               Surface(
