@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
     if (uri != null) {
       val scheme = uri.scheme.orEmpty().lowercase()
       val host = uri.host.orEmpty().lowercase()
-      val path = uri.path.orEmpty().lowercase()
+      val path = uri.path.orEmpty().lowercase().trimEnd('/')
       val isHttpsVerify = (scheme == "https" || scheme == "http") &&
         (host == "sparklovo.com" || host == "www.sparklovo.com")
 

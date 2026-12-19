@@ -251,77 +251,85 @@ fun SparkApp(container: AppContainer) {
 
   // Bootstrap when auth state transitions to logged in
   val isLoggedIn = sessionState?.isLoggedIn == true
+  val latestIsLoggedIn by androidx.compose.runtime.rememberUpdatedState(isLoggedIn)
   val pendingNotificationConvoId by container.pendingNotificationConvoId.collectAsState()
-  val pendingDeepLink by container.pendingDeepLink.collectAsState()
 
   var authPrefillEmail by remember { mutableStateOf<String?>(null) }
   var authVerificationNotice by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
   var deepLinkNoticeDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-  // Handle email confirmation App Links (https://sparklovo.com/verify-email...) and sparklovo:// deep links
-  LaunchedEffect(pendingDeepLink, isLoggedIn) {
-    val event = pendingDeepLink ?: return@LaunchedEffect
-    container.pendingDeepLink.value = null
-    when (event) {
-      is DeepLinkEvent.VerifyEmail -> {
-        authPrefillEmail = event.email
-        when (val res = repository.verifyEmail(event.email, event.token)) {
-          is ApiResult.Success -> {
-            val msg = if (res.data.alreadyVerified) {
-              "Your email is already verified. Log in to continue!"
+  // Handle email confirmation App Links (https://sparklovo.com/verify-email...) and sparklovo:// deep links.
+  // Keyed on Unit + launched on scope so clearing pendingDeepLink.value = null NEVER cancels the HTTP verification call!
+  LaunchedEffect(Unit) {
+    container.pendingDeepLink.collect { event ->
+      if (event == null) return@collect
+      container.pendingDeepLink.value = null
+      scope.launch {
+        when (event) {
+          is DeepLinkEvent.VerifyEmail -> {
+            authPrefillEmail = event.email
+            if (!latestIsLoggedIn) {
+              authVerificationNotice = true to "Confirming your email address…"
+            }
+            when (val res = repository.verifyEmail(event.email, event.token)) {
+              is ApiResult.Success -> {
+                val msg = if (res.data.alreadyVerified) {
+                  "Your email is already verified. Log in to continue!"
+                } else {
+                  "Your email is confirmed! Log in to complete your profile and find your match."
+                }
+                if (latestIsLoggedIn) {
+                  deepLinkNoticeDialog = "Email Verified" to msg
+                  refreshMe()
+                } else {
+                  authVerificationNotice = true to msg
+                }
+              }
+              is ApiResult.Error -> {
+                if (latestIsLoggedIn) {
+                  deepLinkNoticeDialog = "Verification Failed" to res.message
+                } else {
+                  authVerificationNotice = false to res.message
+                }
+              }
+            }
+          }
+          is DeepLinkEvent.VerifyEmailChange -> {
+            when (val res = repository.verifyEmailChange(event.token)) {
+              is ApiResult.Success -> {
+                val msg = res.data.message ?: "Your new email address has been verified and updated!"
+                if (latestIsLoggedIn) {
+                  deepLinkNoticeDialog = "Email Updated" to msg
+                  refreshMe()
+                } else {
+                  authVerificationNotice = true to msg
+                }
+              }
+              is ApiResult.Error -> {
+                if (latestIsLoggedIn) {
+                  deepLinkNoticeDialog = "Confirmation Failed" to res.message
+                } else {
+                  authVerificationNotice = false to res.message
+                }
+              }
+            }
+          }
+          is DeepLinkEvent.VerifiedNotice -> {
+            if (!event.email.isNullOrBlank()) {
+              authPrefillEmail = event.email
+            }
+            val msg = if (event.type == "email-change") {
+              "Your new email address has been verified and updated!"
             } else {
               "Your email is confirmed! Log in to complete your profile and find your match."
             }
-            if (isLoggedIn) {
+            if (latestIsLoggedIn) {
               deepLinkNoticeDialog = "Email Verified" to msg
               refreshMe()
             } else {
               authVerificationNotice = true to msg
             }
           }
-          is ApiResult.Error -> {
-            if (isLoggedIn) {
-              deepLinkNoticeDialog = "Verification Failed" to res.message
-            } else {
-              authVerificationNotice = false to res.message
-            }
-          }
-        }
-      }
-      is DeepLinkEvent.VerifyEmailChange -> {
-        when (val res = repository.verifyEmailChange(event.token)) {
-          is ApiResult.Success -> {
-            val msg = res.data.message ?: "Your new email address has been verified and updated!"
-            if (isLoggedIn) {
-              deepLinkNoticeDialog = "Email Updated" to msg
-              refreshMe()
-            } else {
-              authVerificationNotice = true to msg
-            }
-          }
-          is ApiResult.Error -> {
-            if (isLoggedIn) {
-              deepLinkNoticeDialog = "Confirmation Failed" to res.message
-            } else {
-              authVerificationNotice = false to res.message
-            }
-          }
-        }
-      }
-      is DeepLinkEvent.VerifiedNotice -> {
-        if (!event.email.isNullOrBlank()) {
-          authPrefillEmail = event.email
-        }
-        val msg = if (event.type == "email-change") {
-          "Your new email address has been verified and updated!"
-        } else {
-          "Your email is confirmed! Log in to complete your profile and find your match."
-        }
-        if (isLoggedIn) {
-          deepLinkNoticeDialog = "Email Verified" to msg
-          refreshMe()
-        } else {
-          authVerificationNotice = true to msg
         }
       }
     }
@@ -331,17 +339,19 @@ fun SparkApp(container: AppContainer) {
     val targetConvoId = pendingNotificationConvoId
     if (isLoggedIn && !targetConvoId.isNullOrBlank()) {
       container.pendingNotificationConvoId.value = null
-      when (val res = repository.getMatches()) {
-        is ApiResult.Success -> {
-          val match = res.data.matches.firstOrNull { it.conversationId == targetConvoId }
-          if (match != null) {
-            overlay = ActiveOverlay.Chat(match.conversationId, match.otherUser)
-          } else {
+      scope.launch {
+        when (val res = repository.getMatches()) {
+          is ApiResult.Success -> {
+            val match = res.data.matches.firstOrNull { it.conversationId == targetConvoId }
+            if (match != null) {
+              overlay = ActiveOverlay.Chat(match.conversationId, match.otherUser)
+            } else {
+              selectedTab = MainTab.MATCHES
+            }
+          }
+          is ApiResult.Error -> {
             selectedTab = MainTab.MATCHES
           }
-        }
-        is ApiResult.Error -> {
-          selectedTab = MainTab.MATCHES
         }
       }
     }
