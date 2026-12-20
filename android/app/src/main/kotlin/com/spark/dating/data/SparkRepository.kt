@@ -190,11 +190,16 @@ class SparkRepository(
     api.verifyGooglePlayPurchase(GooglePlayVerifyRequest(productId, purchaseToken, orderId))
   }
 
-  suspend fun startMpesaPremiumCheckout(phoneNumber: String): ApiResult<MpesaCheckoutResponse> =
+  suspend fun startMpesaCheckout(
+    kind: String,
+    amountUsd: Double?,
+    phoneNumber: String,
+  ): ApiResult<MpesaCheckoutResponse> =
     safeCall {
       api.startMpesaCheckout(
         MpesaCheckoutRequest(
-          kind = "PREMIUM_MONTHLY",
+          kind = kind,
+          amountUsd = if (kind == "COIN_TOPUP") amountUsd else null,
           method = "MPESA_STK",
           phoneNumber = phoneNumber.trim(),
         )

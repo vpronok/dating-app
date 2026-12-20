@@ -136,7 +136,9 @@ fun WalletScreen(
   // Pull-up "Buy credit" sheet state
   var showRechargeSheet by remember { mutableStateOf(false) }
   var selectedProductId by remember { mutableStateOf<String?>(null) }
-  var mpesaPhone by remember { mutableStateOf("") }
+  var mpesaPhone by remember(profile?.phoneNumber) {
+    mutableStateOf(profile?.phoneNumber.orEmpty())
+  }
   var mpesaPolling by remember { mutableStateOf(false) }
 
   fun loadData() {
@@ -220,7 +222,7 @@ fun WalletScreen(
     }
   }
 
-  fun handleMpesaPremiumCheckout(product: GooglePlayProductDto) {
+  fun handleMpesaCheckout(product: GooglePlayProductDto) {
     if (!isKenyaUser) {
       banner = "error" to "M-Pesa is only available when your country is set to Kenya in Profile."
       return
@@ -230,22 +232,37 @@ fun WalletScreen(
       banner = "error" to "Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678)."
       return
     }
+    val isPremium = product.kind == "PREMIUM_MONTHLY"
     scope.launch {
       busyProductId = product.productId
       banner = null
-      when (val res = repository.startMpesaPremiumCheckout(trimmed)) {
+      when (
+        val res = repository.startMpesaCheckout(
+          kind = product.kind,
+          amountUsd = if (isPremium) null else product.amountUsd,
+          phoneNumber = trimmed,
+        )
+      ) {
         is ApiResult.Success -> {
           val data = res.data
           when (data.status) {
             "COMPLETED" -> {
-              banner = "success" to (data.message ?: "Monthly Premium is now active for 30 days!")
+              banner = "success" to (
+                data.message ?: if (isPremium) {
+                  "Monthly Premium is now active for 30 days!"
+                } else {
+                  "Added ${product.coins} coins to your credit!"
+                }
+              )
               showRechargeSheet = false
               onWalletUpdated()
               loadData()
             }
             "PENDING" -> {
               val paymentId = data.payment?.id.orEmpty()
-              banner = "info" to (data.message ?: "Check your phone and enter your M-Pesa PIN to complete Monthly Premium.")
+              banner = "info" to (
+                data.message ?: "Check your phone and enter your M-Pesa PIN to complete payment."
+              )
               if (paymentId.isNotBlank()) {
                 mpesaPolling = true
                 var settled = false
@@ -254,7 +271,13 @@ fun WalletScreen(
                   when (val st = repository.getMpesaStatus(paymentId)) {
                     is ApiResult.Success -> {
                       if (st.data.status == "COMPLETED") {
-                        banner = "success" to (st.data.message ?: "M-Pesa payment confirmed! Monthly Premium is now active.")
+                        banner = "success" to (
+                          st.data.message ?: if (isPremium) {
+                            "M-Pesa payment confirmed! Monthly Premium is now active."
+                          } else {
+                            "M-Pesa payment confirmed! Added ${product.coins} coins to your credit."
+                          }
+                        )
                         showRechargeSheet = false
                         onWalletUpdated()
                         loadData()
@@ -598,7 +621,7 @@ fun WalletScreen(
       busyProductId = busyProductId,
       mpesaPolling = mpesaPolling,
       isKenyaUser = isKenyaUser,
-      canUseMpesaForPremium = isKenyaUser && mpesaAvailable,
+      canUseMpesa = isKenyaUser && mpesaAvailable,
       mpesaPhone = mpesaPhone,
       onMpesaPhoneChange = { mpesaPhone = it },
       sandboxEnabled = BuildConfig.DEBUG && sandboxEnabled,
@@ -610,8 +633,8 @@ fun WalletScreen(
       onProceedPlayPayment = { product, forceSandbox ->
         handlePlayPurchase(product, forceSandbox)
       },
-      onProceedMpesaPremium = { product ->
-        handleMpesaPremiumCheckout(product)
+      onProceedMpesaPayment = { product ->
+        handleMpesaCheckout(product)
       },
     )
   }
@@ -626,7 +649,7 @@ private fun BuyCreditSheet(
   busyProductId: String?,
   mpesaPolling: Boolean,
   isKenyaUser: Boolean,
-  canUseMpesaForPremium: Boolean,
+  canUseMpesa: Boolean,
   mpesaPhone: String,
   onMpesaPhoneChange: (String) -> Unit,
   sandboxEnabled: Boolean,
@@ -634,14 +657,14 @@ private fun BuyCreditSheet(
   onSelect: (String) -> Unit,
   onClose: () -> Unit,
   onProceedPlayPayment: (GooglePlayProductDto, Boolean) -> Unit,
-  onProceedMpesaPremium: (GooglePlayProductDto) -> Unit,
+  onProceedMpesaPayment: (GooglePlayProductDto) -> Unit,
 ) {
   val selectedProduct = options.firstOrNull { it.productId == selectedProductId } ?: options.firstOrNull()
-  val isPremiumSelected = selectedProduct?.kind == "PREMIUM_MONTHLY"
-  val showMpesaOption = isPremiumSelected && canUseMpesaForPremium
-  var selectedGateway by remember { mutableStateOf("GOOGLE_PLAY") }
+  val showMpesaOption = canUseMpesa
+  var selectedGateway by remember(canUseMpesa) {
+    mutableStateOf(if (canUseMpesa) "MPESA" else "GOOGLE_PLAY")
+  }
 
-  // Coin packs always use Google Play; M-Pesa only appears for Monthly Premium when profile country == Kenya
   LaunchedEffect(showMpesaOption) {
     if (!showMpesaOption) {
       selectedGateway = "GOOGLE_PLAY"
@@ -814,7 +837,7 @@ private fun BuyCreditSheet(
                       fontSize = 15.5.sp,
                       fontWeight = FontWeight.Bold,
                     )
-                    if (isPremium && canUseMpesaForPremium) {
+                    if (canUseMpesa) {
                       Surface(
                         shape = RoundedCornerShape(50),
                         color = SparkEmerald.copy(alpha = 0.16f),
@@ -987,7 +1010,7 @@ private fun BuyCreditSheet(
           onClick = {
             selectedProduct?.let { prod ->
               if (useMpesaNow) {
-                onProceedMpesaPremium(prod)
+                onProceedMpesaPayment(prod)
               } else {
                 onProceedPlayPayment(prod, false)
               }

@@ -491,10 +491,11 @@ data class GooglePlayVerifyResponse(
   val error: String? = null,
 )
 
-// ---- M-Pesa Checkout (Kenya Monthly Premium) ----
+// ---- M-Pesa Checkout (Hashback STK Push for Coin Packs & Monthly Premium) ----
 @Serializable
 data class MpesaCheckoutRequest(
   val kind: String = "PREMIUM_MONTHLY",
+  val amountUsd: Double? = null,
   val method: String = "MPESA_STK",
   val phoneNumber: String,
 )
