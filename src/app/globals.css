@@ -16,6 +16,31 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* Brand primary bright violet palette (replaces pink/rose accents globally) */
+  --color-pink-50: #f5f3ff;
+  --color-pink-100: #ede9fe;
+  --color-pink-200: #ddd6fe;
+  --color-pink-300: #c4b5fd;
+  --color-pink-400: #a78bfa;
+  --color-pink-500: #8b5cf6;
+  --color-pink-600: #7c3aed;
+  --color-pink-700: #6d28d9;
+  --color-pink-800: #5b21b6;
+  --color-pink-900: #4c1d95;
+  --color-pink-950: #2e1065;
+
+  --color-rose-50: #faf5ff;
+  --color-rose-100: #f3e8ff;
+  --color-rose-200: #e9d5ff;
+  --color-rose-300: #d8b4fe;
+  --color-rose-400: #c084fc;
+  --color-rose-500: #9333ea;
+  --color-rose-600: #7e22ce;
+  --color-rose-700: #6b21a8;
+  --color-rose-800: #581c87;
+  --color-rose-900: #3b0764;
+  --color-rose-950: #2e1065;
 }
 
 body {
@@ -62,12 +87,13 @@ body {
 .dark .bg-pink-50\/90,
 .dark .bg-pink-50\/70,
 .dark .bg-pink-50\/50 {
-  background-color: rgba(236, 72, 153, 0.14) !important;
+  background-color: rgba(139, 92, 246, 0.16) !important;
 }
 
 .dark .bg-rose-50,
-.dark .bg-rose-50\/80 {
-  background-color: rgba(244, 63, 94, 0.14) !important;
+.dark .bg-rose-50\/80,
+.dark .bg-rose-50\/50 {
+  background-color: rgba(147, 51, 234, 0.16) !important;
 }
 
 .dark .bg-emerald-50 {
@@ -104,11 +130,11 @@ body {
 .dark .border-pink-200,
 .dark .border-pink-200\/80,
 .dark .border-pink-100 {
-  border-color: rgba(236, 72, 153, 0.32) !important;
+  border-color: rgba(139, 92, 246, 0.36) !important;
 }
 
 .dark .border-rose-200 {
-  border-color: rgba(244, 63, 94, 0.35) !important;
+  border-color: rgba(147, 51, 234, 0.38) !important;
 }
 
 .dark .border-amber-200 {
@@ -131,7 +157,7 @@ body {
 .dark .ring-pink-200,
 .dark .ring-pink-200\/80,
 .dark .ring-pink-100 {
-  --tw-ring-color: rgba(236, 72, 153, 0.35) !important;
+  --tw-ring-color: rgba(139, 92, 246, 0.38) !important;
 }
 
 .dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
@@ -167,7 +193,7 @@ body {
 
 .dark .text-pink-700,
 .dark .text-pink-600 {
-  color: #f472b6 !important;
+  color: #a78bfa !important;
 }
 
 .dark .text-emerald-800,
@@ -182,9 +208,12 @@ body {
 }
 
 .dark .text-rose-800,
-.dark .text-rose-700,
+.dark .text-rose-700 {
+  color: #c084fc !important;
+}
+
 .dark .text-red-700 {
-  color: #fb7185 !important;
+  color: #f87171 !important;
 }
 
 .dark .text-violet-700 {
@@ -199,7 +228,7 @@ body {
 
 .dark .hover\:bg-pink-50\/50:hover,
 .dark .hover\:bg-pink-50:hover {
-  background-color: rgba(236, 72, 153, 0.14) !important;
+  background-color: rgba(139, 92, 246, 0.16) !important;
 }
 
 .dark .hover\:text-slate-900:hover {

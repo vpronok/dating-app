@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -809,24 +808,25 @@ fun DiscoverScreen(
                 candidate = candidate,
                 isOnline = onlineUsers[candidate.userId] == true,
                 busy = busyUserId == candidate.userId,
-                onView = { viewingCandidateId = candidate.userId },
-                onPrimaryAction = {
+                onViewPhoto = { viewingCandidateId = candidate.userId },
+                onChat = {
+                  val other = MatchOtherUserDto(
+                    id = candidate.userId,
+                    displayName = candidate.displayName,
+                    city = candidate.city,
+                    bio = candidate.bio,
+                    isVerified = candidate.isVerified,
+                    photo = candidate.photos.firstOrNull(),
+                  )
                   if (candidate.isMatched && !candidate.conversationId.isNullOrBlank()) {
-                    onOpenChat(
-                      candidate.conversationId,
-                      MatchOtherUserDto(
-                        id = candidate.userId,
-                        displayName = candidate.displayName,
-                        city = candidate.city,
-                        bio = candidate.bio,
-                        isVerified = candidate.isVerified,
-                        photo = candidate.photos.firstOrNull(),
-                      ),
-                    )
+                    onOpenChat(candidate.conversationId, other)
                   } else {
-                    sendLike(candidate, "LIKE")
+                    messageDraft = ""
+                    messageError = null
+                    messageTarget = MessageRequestTarget(other)
                   }
                 },
+                onLike = { sendLike(candidate, "LIKE") },
               )
             }
           }
@@ -1032,8 +1032,9 @@ private fun GridProfileCard(
   candidate: CandidateDto,
   isOnline: Boolean,
   busy: Boolean,
-  onView: () -> Unit,
-  onPrimaryAction: () -> Unit,
+  onViewPhoto: () -> Unit,
+  onChat: () -> Unit,
+  onLike: () -> Unit,
 ) {
   val primaryPhotoUrl = resolveMediaUrl(candidate.photos.firstOrNull())
   val swipeStatus = candidate.mySwipeType ?: candidate.likedType
@@ -1053,7 +1054,7 @@ private fun GridProfileCard(
           .fillMaxWidth()
           .aspectRatio(0.76f)
           .background(Color(0xFF14171D))
-          .clickable { onView() },
+          .clickable { onViewPhoto() },
       ) {
         if (primaryPhotoUrl != null) {
           AsyncImage(
@@ -1225,7 +1226,7 @@ private fun GridProfileCard(
         }
       }
 
-      // Two-Button Footer Row: [ Eye View ]  [ ThumbUp Like / Chat ]
+      // Two-Button Footer Row: [ Chat ]  [ Prominent Bright Violet Like ]
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -1239,21 +1240,21 @@ private fun GridProfileCard(
           modifier = Modifier
             .weight(1f)
             .height(36.dp)
-            .clickable { onView() },
+            .clickable { onChat() },
         ) {
           Row(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
-              Icons.Filled.Visibility,
-              contentDescription = "View",
+              Icons.Filled.ChatBubble,
+              contentDescription = "Chat",
               tint = SparkSlate900,
-              modifier = Modifier.size(14.dp),
+              modifier = Modifier.size(13.5.dp),
             )
             Spacer(Modifier.width(4.dp))
             Text(
-              "View",
+              "Chat",
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold,
               color = SparkSlate900,
@@ -1261,14 +1262,13 @@ private fun GridProfileCard(
           }
         }
 
-        val isChat = candidate.isMatched && !candidate.conversationId.isNullOrBlank()
         Surface(
           shape = RoundedCornerShape(10.dp),
-          color = if (isChat) SparkGreen else SparkPink,
+          color = SparkPink,
           modifier = Modifier
             .weight(1f)
             .height(36.dp)
-            .clickable(enabled = !busy) { onPrimaryAction() },
+            .clickable(enabled = !busy) { onLike() },
         ) {
           Row(
             horizontalArrangement = Arrangement.Center,
@@ -1282,18 +1282,14 @@ private fun GridProfileCard(
               )
             } else {
               Icon(
-                imageVector = if (isChat) Icons.Filled.ChatBubble else Icons.Filled.ThumbUp,
-                contentDescription = if (isChat) "Chat" else "Like",
+                imageVector = Icons.Filled.ThumbUp,
+                contentDescription = "Like",
                 tint = Color.White,
                 modifier = Modifier.size(13.5.dp),
               )
               Spacer(Modifier.width(4.dp))
               Text(
-                text = when {
-                  isChat -> "Chat"
-                  hasInteracted -> "Like+"
-                  else -> "Like"
-                },
+                text = if (hasInteracted) "Like+" else "Like",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,

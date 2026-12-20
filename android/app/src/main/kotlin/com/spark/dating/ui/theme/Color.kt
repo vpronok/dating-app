@@ -5,14 +5,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Brand & accent colors (consistent across Light & Dark modes)
-val SparkPink = Color(0xFFEC4899)
-val SparkRose = Color(0xFFF43F5E)
+// Brand & accent colors (bright violet primary, consistent across Light & Dark modes)
+val SparkPink = Color(0xFF8B5CF6)
+val SparkRose = Color(0xFF7C3AED)
 val SparkGreen = Color(0xFF10B981)
 val SparkEmerald = Color(0xFF22C55E)
 val SparkSky = Color(0xFF0EA5E9)
 val SparkAmber = Color(0xFFF59E0B)
-val SparkViolet = Color(0xFF7C3AED)
+val SparkViolet = Color(0xFF9333EA)
 val SparkRed = Color(0xFFDC2626)
 
 @Immutable
@@ -40,8 +40,8 @@ val SparkLightPalette = SparkPalette(
   slate500 = Color(0xFF64748B),
   slate200 = Color(0xFFE2E8F0),
   slate100 = Color(0xFFF1F5F9),
-  pinkSoft = Color(0xFFFDF2F8),
-  pinkBorder = Color(0xFFFBCFE8),
+  pinkSoft = Color(0xFFF5F3FF),
+  pinkBorder = Color(0xFFDDD6FE),
 )
 
 val SparkDarkPalette = SparkPalette(
@@ -54,8 +54,8 @@ val SparkDarkPalette = SparkPalette(
   slate500 = Color(0xFF9CA3AF),
   slate200 = Color(0xFF2E343E),
   slate100 = Color(0xFF232830),
-  pinkSoft = Color(0xFF2D1924),
-  pinkBorder = Color(0xFF5C2441),
+  pinkSoft = Color(0xFF24173D),
+  pinkBorder = Color(0xFF5B21B6),
 )
 
 val LocalSparkPalette = staticCompositionLocalOf { SparkLightPalette }
