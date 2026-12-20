@@ -21,10 +21,9 @@ import DisputeStatementPanel from "./dispute-statement-panel"
 type GatewayStatus = {
   mpesa: {
     configured: boolean
-    env: "sandbox" | "production"
-    transactionType: "CustomerPayBillOnline" | "CustomerBuyGoodsOnline"
-    shortcode: string | null
-    partyB: string | null
+    provider: "hashback"
+    accountId: string | null
+    webhookSecretConfigured: boolean
   }
   paystack: {
     configured: boolean
@@ -279,7 +278,7 @@ export default function MonetizationPanel({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
                 <Smartphone className="h-4 w-4 text-emerald-600" />
-                M-Pesa Daraja (Paybill / Till)
+                M-Pesa (Hashback API)
               </span>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -288,27 +287,21 @@ export default function MonetizationPanel({
                     : "bg-amber-100 text-amber-800"
                 }`}
               >
-                {gatewayStatus.mpesa.configured
-                  ? `Connected (${gatewayStatus.mpesa.env})`
-                  : "Not configured"}
+                {gatewayStatus.mpesa.configured ? "Connected" : "Not configured"}
               </span>
             </div>
             <p className="mt-1.5 text-xs text-slate-600">
-              Type:{" "}
+              Account:{" "}
               <code className="font-mono">
-                {gatewayStatus.mpesa.transactionType === "CustomerBuyGoodsOnline"
-                  ? "Buy Goods Till"
-                  : "Paybill"}
+                {gatewayStatus.mpesa.accountId || "HASHBACK_ACCOUNT_ID"}
               </code>
-              {gatewayStatus.mpesa.partyB && (
-                <>
-                  {" · "}Shortcode/Till:{" "}
-                  <code className="font-mono">{gatewayStatus.mpesa.partyB}</code>
-                </>
-              )}
+              {" · "}Webhook sig:{" "}
+              <code className="font-mono">
+                {gatewayStatus.mpesa.webhookSecretConfigured ? "Verified" : "Unset"}
+              </code>
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              Callback path: <code className="font-mono">/api/payments/mpesa/callback</code>
+              Webhook: <code className="font-mono">/api/payments/hashback/webhook</code>
             </p>
           </div>
 

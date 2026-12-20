@@ -42,19 +42,19 @@ export async function GET(req: Request) {
     })
   }
 
-  // Still PENDING: rely on Safaricom's instant callback for the first 15s while
-  // the user enters their PIN; after 15s, query Daraja STK Push Query as fallback.
+  // Still PENDING: rely on Hashback's instant webhook for the first 10s while
+  // the user enters their PIN; after 10s, query Hashback /transactionstatus as fallback.
   const ageMs = Date.now() - new Date(payment.createdAt).getTime()
   if (
     payment.provider === "MPESA_STK" &&
     payment.externalRef &&
     isMpesaConfigured() &&
-    ageMs >= 15_000
+    ageMs >= 10_000
   ) {
     const queryRes = await queryMpesaStkStatus(payment.externalRef)
     if (queryRes.state === "COMPLETED") {
       const done = await completePaymentTransaction(payment.id, {
-        externalRef: payment.externalRef,
+        externalRef: queryRes.receipt || payment.externalRef,
         status: "COMPLETED",
       })
       if (done.ok) {

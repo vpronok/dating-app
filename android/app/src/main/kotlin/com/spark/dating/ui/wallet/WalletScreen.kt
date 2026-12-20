@@ -294,7 +294,7 @@ fun WalletScreen(
       banner = null
       when (val res = repository.boostProfile()) {
         is ApiResult.Success -> {
-          banner = "success" to "Profile Boost activated! You're now featured at the top of Discover."
+          banner = "success" to "Profile Boost activated! You're now featured at the top of Find your Match."
           onWalletUpdated()
           loadData()
         }
@@ -563,7 +563,7 @@ fun WalletScreen(
                 color = SparkSlate900,
               )
               Text(
-                "Featured first in Discover for ${wallet.pricing.boostDurationMinutes} min (${wallet.pricing.boostCoinCost} coins).",
+                "Featured first in Find your Match for ${wallet.pricing.boostDurationMinutes} min (${wallet.pricing.boostCoinCost} coins).",
                 fontSize = 12.sp,
                 color = SparkSlate500,
               )
@@ -597,6 +597,7 @@ fun WalletScreen(
       selectedProductId = selectedProductId ?: orderedOptions.firstOrNull()?.productId,
       busyProductId = busyProductId,
       mpesaPolling = mpesaPolling,
+      isKenyaUser = isKenyaUser,
       canUseMpesaForPremium = isKenyaUser && mpesaAvailable,
       mpesaPhone = mpesaPhone,
       onMpesaPhoneChange = { mpesaPhone = it },
@@ -624,6 +625,7 @@ private fun BuyCreditSheet(
   selectedProductId: String?,
   busyProductId: String?,
   mpesaPolling: Boolean,
+  isKenyaUser: Boolean,
   canUseMpesaForPremium: Boolean,
   mpesaPhone: String,
   onMpesaPhoneChange: (String) -> Unit,
@@ -721,19 +723,34 @@ private fun BuyCreditSheet(
               playDetails[product.productId]?.oneTimePurchaseOfferDetails?.formattedPrice
             }
             val estKes = (product.amountUsd * usdToKesRate).roundToInt().coerceAtLeast(1)
-            val fallbackPrice = if (canUseMpesaForPremium) {
-              "Ksh ${kesFmt.format(estKes)}.00"
+            val kesFormatted = "KES ${kesFmt.format(estKes)}"
+            val localPriceText = if (isKenyaUser) {
+              // For Kenya users, always show KES (use Google Play localized KES/Ksh if returned, else computed KES)
+              if (playPrice != null && (playPrice.contains("KES", ignoreCase = true) || playPrice.contains("Ksh", ignoreCase = true))) {
+                playPrice
+              } else {
+                kesFormatted
+              }
             } else {
-              String.format(Locale.US, "$%.2f", product.amountUsd)
+              playPrice ?: String.format(Locale.US, "$%.2f", product.amountUsd)
             }
-            val localPriceText = playPrice ?: fallbackPrice
-            val titleText = if (isPremium) {
-              String.format(Locale.US, "$%.2f Monthly Premium", product.amountUsd)
+            val titleText = if (isKenyaUser) {
+              if (isPremium) {
+                "$localPriceText · Monthly Premium"
+              } else {
+                "$localPriceText · ${product.coins} Coins"
+              }
             } else {
-              String.format(Locale.US, "$%.2f Credit · %d Coins", product.amountUsd, product.coins)
+              if (isPremium) {
+                String.format(Locale.US, "$%.2f Monthly Premium", product.amountUsd)
+              } else {
+                String.format(Locale.US, "$%.2f Credit · %d Coins", product.amountUsd, product.coins)
+              }
             }
             val subtitleText = if (isPremium) {
               "Unlimited messaging & calls for ${product.premiumDays} days for $localPriceText"
+            } else if (isKenyaUser) {
+              "Adds ${product.coins} coins to your account for $localPriceText"
             } else {
               String.format(
                 Locale.US,
@@ -1003,7 +1020,9 @@ private fun BuyCreditSheet(
           } else {
             Text(
               text = if (useMpesaNow) {
-                "Pay with M-Pesa · Ksh ${kesFmt.format(selectedEstKes)}"
+                "Pay with M-Pesa · KES ${kesFmt.format(selectedEstKes)}"
+              } else if (isKenyaUser && selectedEstKes > 0) {
+                "Go to Google payment · KES ${kesFmt.format(selectedEstKes)}"
               } else {
                 "Go to Google payment"
               },

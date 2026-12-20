@@ -85,7 +85,11 @@ export default function WalletClient({
   const [sheetOpen, setSheetOpen] = useState(false)
   const [selectedOption, setSelectedOption] =
     useState<CreditOptionId>("pack_5")
-  const [customAmountInput, setCustomAmountInput] = useState("10")
+  const [customAmountInput, setCustomAmountInput] = useState(
+    isKenyaCountry(initialData.country)
+      ? String(Math.max(1, Math.round(10 * initialData.pricing.usdToKesRate)))
+      : "10"
+  )
   const [method, setMethod] = useState<"MPESA_STK" | "CARD" | "SANDBOX">(
     isKenyaCountry(initialData.country) && initialData.gateways.mpesaConfigured
       ? "MPESA_STK"
@@ -126,27 +130,41 @@ export default function WalletClient({
   const rate = wallet.pricing.usdToKesRate
   const premiumUsd = wallet.pricing.premiumMonthlyPriceUsd
   const premiumKes = Math.max(1, Math.round(premiumUsd * rate))
+  const minKes = Math.max(1, Math.round(MIN_RECHARGE_USD * rate))
+  const maxKes = Math.max(1, Math.round(MAX_RECHARGE_USD * rate))
 
   const selectedUsd = useMemo(() => {
     if (selectedOption === "premium_monthly") return premiumUsd
-    if (selectedOption === "custom") return Number(customAmountInput)
+    if (selectedOption === "custom") {
+      const raw = Number(customAmountInput)
+      if (!Number.isFinite(raw)) return 0
+      if (canUseMpesa) {
+        if (raw < minKes || raw > maxKes) return 0
+        const converted = Number((raw / rate).toFixed(2))
+        return Math.min(MAX_RECHARGE_USD, Math.max(MIN_RECHARGE_USD, converted))
+      }
+      return raw
+    }
     const preset = PACK_PRESETS.find((p) => p.id === selectedOption)
     return preset?.amountUsd ?? 5
-  }, [selectedOption, customAmountInput, premiumUsd])
+  }, [selectedOption, customAmountInput, premiumUsd, canUseMpesa, minKes, maxKes, rate])
 
   const selectedQuote = useMemo(() => {
     if (selectedOption === "premium_monthly") return null
     return calculateCoinPurchase(selectedUsd)
   }, [selectedOption, selectedUsd])
 
-  const selectedKes = Math.max(
-    1,
-    Math.round(
-      (selectedOption === "premium_monthly"
-        ? premiumUsd
-        : selectedQuote?.amountUsd ?? 0) * rate
-    )
-  )
+  const selectedKes =
+    selectedOption === "custom" && canUseMpesa
+      ? Math.max(1, Math.round(Number(customAmountInput) || 0))
+      : Math.max(
+          1,
+          Math.round(
+            (selectedOption === "premium_monthly"
+              ? premiumUsd
+              : selectedQuote?.amountUsd ?? 0) * rate
+          )
+        )
 
   async function refreshWallet() {
     const res = await fetch("/api/wallet")
@@ -239,7 +257,9 @@ export default function WalletClient({
     if (kind === "COIN_TOPUP" && !selectedQuote) {
       setFeedback({
         type: "error",
-        text: `Please enter an amount between $${MIN_RECHARGE_USD.toFixed(2)} and $${MAX_RECHARGE_USD.toFixed(2)}.`,
+        text: canUseMpesa
+          ? `Please enter an amount between KES ${minKes.toLocaleString()} and KES ${maxKes.toLocaleString()}.`
+          : `Please enter an amount between $${MIN_RECHARGE_USD.toFixed(2)} and $${MAX_RECHARGE_USD.toFixed(2)}.`,
       })
       return
     }
@@ -341,13 +361,16 @@ export default function WalletClient({
   const ctaLabel = (() => {
     if (busy) return "Processing…"
     if (pollingPaymentId) return "Waiting for M-Pesa PIN…"
+    const priceDisplay = canUseMpesa
+      ? `KES ${selectedKes.toLocaleString()}`
+      : `$${selectedUsd.toFixed(2)}`
     if (method === "MPESA_STK" && canUseMpesa) {
-      return `Go to M-Pesa payment · KSh ${selectedKes.toLocaleString()}`
+      return `Pay with M-Pesa · ${priceDisplay}`
     }
     if (method === "CARD") {
-      return `Go to Card payment · $${selectedUsd.toFixed(2)}`
+      return `Go to Card payment · ${priceDisplay}`
     }
-    return `Complete Sandbox payment · $${selectedUsd.toFixed(2)}`
+    return `Complete Sandbox payment · ${priceDisplay}`
   })()
 
   return (
@@ -473,7 +496,7 @@ export default function WalletClient({
               {wallet.isBoosted ? "Profile Boost Active" : "Boost Your Profile"}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Appear first in Discover for {wallet.pricing.boostDurationMinutes}{" "}
+              Appear first in Find your Match for {wallet.pricing.boostDurationMinutes}{" "}
               minutes ({wallet.pricing.boostCoinCost} coins).
             </p>
           </div>
@@ -548,7 +571,9 @@ export default function WalletClient({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-bold text-slate-900 dark:text-white">
-                          ${pack.amountUsd.toFixed(2)} Credit · {q.coins} Coins
+                          {canUseMpesa
+                            ? `KES ${kes.toLocaleString()} · ${q.coins} Coins`
+                            : `$${pack.amountUsd.toFixed(2)} Credit · ${q.coins} Coins`}
                         </span>
                         {pack.badge && (
                           <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
@@ -558,7 +583,7 @@ export default function WalletClient({
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
                         {canUseMpesa
-                          ? `Adds ${q.coins} coins ($${pack.amountUsd.toFixed(2)}) to your account for KSh ${kes.toLocaleString()}`
+                          ? `Adds ${q.coins} coins to your account for KES ${kes.toLocaleString()}`
                           : `Adds ${q.coins} coins to your account for $${pack.amountUsd.toFixed(2)}`}
                       </p>
                     </div>
@@ -591,7 +616,9 @@ export default function WalletClient({
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
                       <Crown className="h-3.5 w-3.5 text-amber-500" />
-                      ${premiumUsd.toFixed(2)} Monthly Premium
+                      {canUseMpesa
+                        ? `KES ${premiumKes.toLocaleString()} · Monthly Premium`
+                        : `$${premiumUsd.toFixed(2)} Monthly Premium`}
                     </span>
                     <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
                       Unlimited
@@ -599,7 +626,7 @@ export default function WalletClient({
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
                     {canUseMpesa
-                      ? `Unlimited messaging & calls for 30 days for KSh ${premiumKes.toLocaleString()}`
+                      ? `Unlimited messaging & calls for 30 days for KES ${premiumKes.toLocaleString()}`
                       : `Unlimited messaging & calls for 30 days ($${premiumUsd.toFixed(2)})`}
                   </p>
                 </div>
@@ -628,37 +655,44 @@ export default function WalletClient({
                   </span>
                   <div className="min-w-0 flex-1">
                     <span className="text-sm font-bold text-slate-900 dark:text-white">
-                      Custom Credit (${MIN_RECHARGE_USD.toFixed(2)} – $
-                      {MAX_RECHARGE_USD.toFixed(2)})
+                      {canUseMpesa
+                        ? `Custom Credit (KES ${minKes.toLocaleString()} – KES ${maxKes.toLocaleString()})`
+                        : `Custom Credit ($${MIN_RECHARGE_USD.toFixed(2)} – $${MAX_RECHARGE_USD.toFixed(2)})`}
                     </span>
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-                      Choose any USD amount with automatic tiered coin pricing
+                      {canUseMpesa
+                        ? "Choose any KES amount with automatic tiered coin pricing"
+                        : "Choose any USD amount with automatic tiered coin pricing"}
                     </p>
                     {selectedOption === "custom" && (
                       <div className="mt-2.5 flex items-center gap-2">
-                        <div className="relative w-32">
+                        <div className="relative w-36">
                           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
-                            $
+                            {canUseMpesa ? "KES" : "$"}
                           </span>
                           <input
                             type="number"
-                            step="0.5"
-                            min={MIN_RECHARGE_USD}
-                            max={MAX_RECHARGE_USD}
+                            step={canUseMpesa ? "50" : "0.5"}
+                            min={canUseMpesa ? minKes : MIN_RECHARGE_USD}
+                            max={canUseMpesa ? maxKes : MAX_RECHARGE_USD}
                             value={customAmountInput}
                             onChange={(e) =>
                               setCustomAmountInput(e.target.value)
                             }
                             onClick={(e) => e.stopPropagation()}
-                            className="w-full rounded-xl border border-slate-300 bg-white py-1.5 pl-7 pr-2.5 text-sm font-semibold outline-none focus:border-emerald-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
+                            className={`w-full rounded-xl border border-slate-300 bg-white py-1.5 pr-2.5 text-sm font-semibold outline-none focus:border-emerald-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white ${
+                              canUseMpesa ? "pl-11" : "pl-7"
+                            }`}
                           />
                         </div>
                         <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
                           {selectedQuote
                             ? canUseMpesa
-                              ? `${selectedQuote.coins} coins · KSh ${selectedKes.toLocaleString()}`
+                              ? `${selectedQuote.coins} coins · KES ${selectedKes.toLocaleString()}`
                               : `${selectedQuote.coins} coins`
-                            : `Enter $${MIN_RECHARGE_USD.toFixed(2)}–$${MAX_RECHARGE_USD.toFixed(2)}`}
+                            : canUseMpesa
+                              ? `Enter KES ${minKes.toLocaleString()}–${maxKes.toLocaleString()}`
+                              : `Enter $${MIN_RECHARGE_USD.toFixed(2)}–$${MAX_RECHARGE_USD.toFixed(2)}`}
                         </span>
                       </div>
                     )}

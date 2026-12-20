@@ -155,11 +155,11 @@ export async function POST(req: Request) {
       })
     }
 
-    // Daraja keys not configured yet: leave PENDING so admin manual verification can also be tested
+    // Hashback keys not configured yet: leave PENDING so admin manual verification can also be tested
     return NextResponse.json({
       status: "PENDING",
       payment,
-      message: `M-Pesa request recorded (KES ${amountKes.toLocaleString()}). Live Daraja keys aren't configured yet — enable Dev Sandbox instant mode or verify & credit this payment from /admin/monetization.`,
+      message: `M-Pesa request recorded (KES ${amountKes.toLocaleString()}). Hashback API keys aren't configured yet — add HASHBACK_API_KEY and HASHBACK_ACCOUNT_ID in .env or verify & credit this payment from /admin/monetization.`,
     })
   }
 
