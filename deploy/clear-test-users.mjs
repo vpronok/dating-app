@@ -15,6 +15,9 @@
  *
  *   Also wipe test payment/credit/swipe/chat history on kept ADMIN accounts:
  *     node deploy/clear-test-users.mjs --confirm --reset-admin-activity
+ *
+ *   Wipe EVERYTHING including ADMIN accounts (fresh start):
+ *     node deploy/clear-test-users.mjs --confirm --include-admins
  */
 
 import "dotenv/config"
@@ -26,6 +29,7 @@ const { Pool } = pg
 
 const args = process.argv.slice(2)
 const confirm = args.includes("--confirm")
+const includeAdmins = args.includes("--include-admins")
 const resetAdminActivity = args.includes("--reset-admin-activity")
 const keepEmails = new Set(
   args
@@ -67,7 +71,7 @@ async function main() {
 
     for (const u of allUsers) {
       const lower = String(u.email).toLowerCase()
-      if (u.role === "ADMIN" || keepEmails.has(lower)) {
+      if (keepEmails.has(lower) || (!includeAdmins && u.role === "ADMIN")) {
         kept.push(u)
       } else {
         toDelete.push(u)
@@ -155,10 +159,14 @@ async function main() {
       // Message, Block, Report, VerificationRequest, CoinTransaction, PaymentTransaction,
       // RefreshToken, DeviceToken, Account, and Session.
       await client.query(`DELETE FROM "User" WHERE id = ANY($1::text[])`, [deleteIds])
-      await client.query(
-        `DELETE FROM "VerificationToken" WHERE identifier = ANY($1::text[]) OR expires < NOW()`,
-        [[...deleteIdentifiers, ...deleteResetIdentifiers]]
-      )
+      if (includeAdmins && kept.length === 0) {
+        await client.query(`DELETE FROM "VerificationToken"`)
+      } else {
+        await client.query(
+          `DELETE FROM "VerificationToken" WHERE identifier = ANY($1::text[]) OR expires < NOW()`,
+          [[...deleteIdentifiers, ...deleteResetIdentifiers]]
+        )
+      }
     }
 
     if (resetAdminActivity) {
