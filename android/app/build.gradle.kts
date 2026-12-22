@@ -32,11 +32,25 @@ android {
     applicationId = "com.sparklovo.app"
     minSdk = 26
     targetSdk = 35
-    versionCode = 12
-    versionName = "1.0.11"
+    versionCode = 1
+    versionName = "1.0"
 
     buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     buildConfigField("String", "SOCKET_URL", "\"$socketUrl\"")
+  }
+
+  flavorDimensions += "distribution"
+  productFlavors {
+    create("playStore") {
+      dimension = "distribution"
+      // Strictly Google Play Billing only (100% Google Play Payments Policy compliant)
+      buildConfigField("Boolean", "ENABLE_MPESA_IN_APP", "false")
+    }
+    create("direct") {
+      dimension = "distribution"
+      // Direct APK distribution: includes Hashback M-Pesa alongside Google Play for Kenya users
+      buildConfigField("Boolean", "ENABLE_MPESA_IN_APP", "true")
+    }
   }
 
   signingConfigs {

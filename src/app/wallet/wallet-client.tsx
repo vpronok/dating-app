@@ -53,8 +53,6 @@ type CreditOptionId =
   | "pack_5"
   | "pack_10"
   | "pack_15"
-  | "pack_20"
-  | "pack_25"
   | "premium_monthly"
   | "custom"
 
@@ -66,9 +64,7 @@ const PACK_PRESETS: Array<{
   { id: "pack_1.5", amountUsd: 1.5 },
   { id: "pack_5", amountUsd: 5 },
   { id: "pack_10", amountUsd: 10, badge: "Popular" },
-  { id: "pack_15", amountUsd: 15 },
-  { id: "pack_20", amountUsd: 20, badge: "Best rate" },
-  { id: "pack_25", amountUsd: 25 },
+  { id: "pack_15", amountUsd: 15, badge: "Best value" },
 ]
 
 export default function WalletClient({

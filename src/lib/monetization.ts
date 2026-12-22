@@ -1,5 +1,5 @@
 export const MIN_RECHARGE_USD = 1.5
-export const MAX_RECHARGE_USD = 25.0
+export const MAX_RECHARGE_USD = 15.0
 
 export type CoinQuote = {
   amountUsd: number
@@ -13,12 +13,11 @@ export type CoinQuote = {
  * Tiered coin pricing:
  *  - $1.50 – $5.00   => $0.15 / coin
  *  - $5.01 – $15.00  => $0.10 / coin
- *  - $15.01 – $25.00 => $0.06 / coin
  */
 export function calculateCoinPurchase(rawAmountUsd: number): CoinQuote | null {
   if (!Number.isFinite(rawAmountUsd)) return null
   const cents = Math.round(rawAmountUsd * 100)
-  if (cents < 150 || cents > 2500) return null
+  if (cents < 150 || cents > 1500) return null
 
   let unitCents: number
   let tierName: string
@@ -28,14 +27,10 @@ export function calculateCoinPurchase(rawAmountUsd: number): CoinQuote | null {
     unitCents = 15
     tierName = "Standard ($0.15 / coin)"
     savingsPercent = 0
-  } else if (cents <= 1500) {
+  } else {
     unitCents = 10
     tierName = "Popular ($0.10 / coin)"
     savingsPercent = 33
-  } else {
-    unitCents = 6
-    tierName = "Best Value ($0.06 / coin)"
-    savingsPercent = 60
   }
 
   const coins = Math.floor(cents / unitCents)

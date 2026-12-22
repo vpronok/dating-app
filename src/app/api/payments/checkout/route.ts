@@ -55,7 +55,7 @@ export async function POST(req: Request) {
     const quote = calculateCoinPurchase(parsed.data.amountUsd ?? 0)
     if (!quote) {
       return NextResponse.json(
-        { error: "Recharge amount must be between $1.50 and $25.00" },
+        { error: "Recharge amount must be between $1.50 and $15.00" },
         { status: 400 }
       )
     }

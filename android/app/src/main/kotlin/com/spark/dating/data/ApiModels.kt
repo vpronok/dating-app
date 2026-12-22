@@ -186,7 +186,7 @@ data class PricingDto(
   val boostCoinCost: Int = 10,
   val boostDurationMinutes: Int = 30,
   val callCoinsPerMinute: Int = 10,
-  val premiumMonthlyPriceUsd: Double = 9.99,
+  val premiumMonthlyPriceUsd: Double = 19.99,
   val usdToKesRate: Double = 130.0,
 )
 

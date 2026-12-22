@@ -335,7 +335,7 @@ fun WalletScreen(
       if (premiumProduct != null) add(premiumProduct)
     }
   }
-  val mpesaAvailable = walletDetail?.gateways?.mpesaConfigured == true
+  val mpesaAvailable = BuildConfig.ENABLE_MPESA_IN_APP && walletDetail?.gateways?.mpesaConfigured == true
 
   Column(
     modifier = Modifier

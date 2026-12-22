@@ -343,7 +343,7 @@ model AppSetting {
   boostCoinCost          Int               @default(10)
   boostDurationMinutes   Int               @default(30)
   callCoinsPerMinute     Int               @default(10)
-  premiumMonthlyPriceUsd Float             @default(9.99)
+  premiumMonthlyPriceUsd Float             @default(19.99)
   usdToKesRate           Float             @default(130)
   updatedAt              DateTime          @updatedAt
 }

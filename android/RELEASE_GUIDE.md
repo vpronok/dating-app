@@ -46,16 +46,22 @@ keyAlias=sparklovo
 keyPassword=YOUR_KEY_PASSWORD
 ```
 
-Build the signed Google Play App Bundle (`.aab`):
+Build the Play Store–safe signed App Bundle (`.aab`, Google Play Billing only):
 ```bash
 cd /root/projects/dating-app/android
-./gradlew bundleRelease
+./gradlew bundlePlayStoreRelease
 ```
-Output: `android/app/build/outputs/bundle/release/app-release.aab`
+Output: `android/app/build/outputs/bundle/playStoreRelease/app-playStore-release.aab`
+
+For direct APK distribution outside Google Play (includes M-Pesa + Google Play):
+```bash
+./gradlew assembleDirectRelease
+```
+Output: `android/app/build/outputs/apk/direct/release/app-direct-release.apk`
 
 ---
 
-## 3. Configure Google Play Billing (7 Products)
+## 3. Configure Google Play Billing (5 Products)
 In **Google Play Console → Monetize → Products**, create these exact Product IDs:
 
 | Product ID | Type | Price (USD) | Grants |
@@ -64,9 +70,7 @@ In **Google Play Console → Monetize → Products**, create these exact Product
 | `spark_coins_33` | In-app (Consumable) | \$5.00 | 33 Coins |
 | `spark_coins_100` | In-app (Consumable) | \$10.00 | 100 Coins |
 | `spark_coins_150` | In-app (Consumable) | \$15.00 | 150 Coins |
-| `spark_coins_333` | In-app (Consumable) | \$20.00 | 333 Coins |
-| `spark_coins_416` | In-app (Consumable) | \$25.00 | 416 Coins |
-| `spark_premium_monthly` | Subscription (Monthly) | \$9.99 | 30 Days Premium |
+| `spark_premium_monthly` | Subscription (Monthly) | \$19.99 | 30 Days Premium |
 
 Then in Google Cloud / Play Console (**Users & permissions**), grant a Service Account **View financial data** / **Manage orders** permissions and add to `/var/www/spark/.env`:
 ```env
