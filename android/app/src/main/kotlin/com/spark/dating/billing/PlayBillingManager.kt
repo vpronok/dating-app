@@ -36,7 +36,7 @@ sealed class BillingEvent {
 }
 
 /**
- * Handles Google Play Billing (v7) for Android-only coin top-ups (consumable INAPP)
+ * Handles Google Play Billing (v8) for Android-only coin top-ups (consumable INAPP)
  * and Monthly Premium (SUBS), verifying every purchase server-side at
  * POST /api/payments/google-play/verify before consuming/acknowledging.
  */
@@ -51,6 +51,7 @@ class PlayBillingManager(
     .enablePendingPurchases(
       PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
     )
+    .enableAutoServiceReconnection()
     .build()
 
   private val _isReady = MutableStateFlow(false)
