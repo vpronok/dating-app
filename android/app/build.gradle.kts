@@ -32,8 +32,8 @@ android {
     applicationId = "com.sparklovo.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.0"
+    versionCode = 4
+    versionName = "1.0.1"
 
     buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     buildConfigField("String", "SOCKET_URL", "\"$socketUrl\"")
@@ -106,6 +106,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.fragment)
   implementation(libs.androidx.datastore.preferences)
 
   // Compose Material 3 & Icons
